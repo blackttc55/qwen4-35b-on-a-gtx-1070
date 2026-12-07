@@ -1,0 +1,90 @@
+{
+  "when": "2026-12-07T16:43:22",
+  "nproc": 20,
+  "results": {
+    "memory": {
+      "1": {
+        "threads": 1,
+        "working_set_mib": 768,
+        "triad_gbs": 13.89,
+        "copy_gbs": 13.41,
+        "read_gbs": 6.57,
+        "latency_ns": 95.2
+      },
+      "4": {
+        "threads": 4,
+        "working_set_mib": 768,
+        "triad_gbs": 31.01,
+        "copy_gbs": 28.95,
+        "read_gbs": 23.03,
+        "latency_ns": 96.5
+      },
+      "10": {
+        "threads": 10,
+        "working_set_mib": 768,
+        "triad_gbs": 37.09,
+        "copy_gbs": 35.0,
+        "read_gbs": 44.21,
+        "latency_ns": 96.5
+      },
+      "20": {
+        "threads": 20,
+        "working_set_mib": 768,
+        "triad_gbs": 35.99,
+        "copy_gbs": 32.77,
+        "read_gbs": 40.56,
+        "latency_ns": 96.4
+      }
+    },
+    "blas_gflops": {
+      "sgemm_1t": 171.28335443382917,
+      "sgemm_all": 521.2826375924991,
+      "dgemm_1t": 91.61078656355008,
+      "dgemm_all": 246.5201524395497
+    },
+    "integer_simd": {
+      "zstd_l3_mbs": 964.2,
+      "aes256gcm_mbs": 4048.3,
+      "sha256_mbs": 504.0
+    },
+    "llama_cpp_cpu_only": {
+      "1": {
+        "128_pp_tps": 60.112144,
+        "32_tg_tps": 2.585181
+      },
+      "4": {
+        "128_pp_tps": 62.446004,
+        "32_tg_tps": 7.624749
+      },
+      "10": {
+        "128_pp_tps": 61.758815,
+        "32_tg_tps": 9.442732
+      }
+    },
+    "sustain": {
+      "samples": 30,
+      "cpu_mhz_min": 3347.0,
+      "cpu_mhz_avg": 4350,
+      "cpu_mhz_max": 4400.0,
+      "temp_max_c": 84.0
+    }
+  },
+  "cpu": {
+    "model": "Intel(R) Core(TM) i9-9820X CPU @ 3.30GHz",
+    "base_mhz": 4400.0,
+    "threads": 20,
+    "cores_per_socket": 10,
+    "l3_kb": 16.5,
+    "flags_avx512": true,
+    "flags_avx512_vnni": false,
+    "flags_avx_vnni": false,
+    "governor": "schedutil",
+    "pstate_driver": "passive"
+  },
+  "memory_modules": {
+    "count": 4,
+    "configured_mts": 2400,
+    "theoretical_gbs": 76.8
+  },
+  "label": "i9-9820X"
+}
