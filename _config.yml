@@ -1,0 +1,4 @@
+title: Qwen4-35B-A3B on an 8 GB GTX 1070
+description: 33.6 tok/s chat / 38.7 tok/s code on a 2016 Pascal card - and the same-model measurement that explains why the 1660 Super gist actually won
+theme: jekyll-theme-cayman
+show_downloads: false
