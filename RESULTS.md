@@ -120,3 +120,50 @@ CPU that is 40% faster per core than ours. Our 2.3× advantage in host RAM bandw
 DDR4-2400, 77 GB/s vs their 34 GB/s) is wasted because this workload is CPU-compute bound, not
 memory-bandwidth bound. Swapping the CPU (or giving the same box a Rocket Lake / Zen 4 part) is the
 only lever that moves this number materially; the 1070 itself is doing its share.
+
+## Strata on the 1070 (2026-12-07)
+
+The shipped engine (`q4lite-0.1.75-p100`) is built `-DCMAKE_CUDA_ARCHITECTURES=60` — P100 only.
+`strings strata | grep -c sm_61` → **0**, so it cannot execute on GP104. No PTX either (no
+`compute_61`), so the driver can't JIT it.
+
+Rebuilt from `~/Projects/Strata-0.2.28` with `build-q4lite-sm61.sh` (copy of the p100 script, arch
+changed to 61); nvcc reports `arch=compute_61,code=[compute_61,sm_61]`. 149 targets, 6 min.
+Binary: `~/Projects/Strata-build/q4lite-0.1.75-sm61/strata` (`strata 0.1.75.0`, 59 sm_61 symbols).
+Config: `~/.local/share/strata-qwen/strata-qwen-1070.json` (port 8091, `CUDA_VISIBLE_DEVICES=0`,
+`--max-context 8192`, `--kv int8`, `--kv-resident 0`, `--vram-reserve-mib 256`, `--expert-cache auto`).
+
+Engine log on the 1070: 16.25 GiB experts into host RAM, **779 experts / 1.24 GiB** GPU expert cache,
+7.76 of 8 GB VRAM, 8K context, `--spec 3` + 2026-12-07 MTP drafter.
+
+### The 2×2 (identical harness: 256 tokens, T=0, thinking off, 5-run warm avg)
+
+| engine | GTX 1070 8 GB | 2× P100 32 GB |
+|---|---:|---:|
+| chat | code | chat | code |
+| llama.cpp b13046 (`--spec-draft-n-max 1`) | 33.6 | 38.7 | 47.5 | 49.3 |
+| llama.cpp b13046 (`--spec-draft-n-max 3`) | — | — | 50.4 | 55.3 |
+| **Strata 0.1.75 (`--spec 3`)** | **44.2** | **50.3** | **85.3** | **98.0** |
+
+Strata is **+32% / +30%** on the 1070 and **+80% / +99%** on the P100 pair. Where it comes from:
+speculation depth (llama.cpp gained +6%/+12% just going from 1 to 3 draft tokens), the sm_60-tuned
+kernels (`SM60_PERF` +7.2%, `Q4_OPT` +7.3%) which llama.cpp has no equivalent of — and note sm_60 has
+no DP4A, so ggml is on a generic dequant path there — plus pre-sliced native int8 expert blocks and
+direct-I/O PLE reads instead of walking 11.5 GB of CPU RAM per token.
+
+Draft acceptance: Strata 68.6% chat / 86.2% code (P100), llama.cpp 83–90% — Strata speculates deeper,
+so each accepted token costs more drafts.
+
+### Single vs dual P100 (llama.cpp, IQ4_XS, share 0.99, t10)
+
+| config | chat | code |
+|---|---:|---:|
+| 1× P100, cache 7000 | 40.4 | 41.5 |
+| 1× P100, cache 9000 | 45.9 | 43.6 |
+| 1× P100, cache 11000 | 48.4 | 45.9 |
+| 2× P100, cache 16000 | 47.7 | 49.2 |
+| 2× P100, cache 24000 | 47.5 | 49.3 |
+| 2× P100, cache 24000, spec 3 | 50.4 | 55.3 |
+
+Cache size is the dominant term on Pascal — 7 GB → 40/41.5, 11 GB → 48.4/45.9 on a single card. Past
+~11 GB per card the returns flatten; the second card mostly buys code.
