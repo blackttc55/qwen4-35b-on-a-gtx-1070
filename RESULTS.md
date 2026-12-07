@@ -157,16 +157,33 @@ Engine log on the 1070: 16.25 GiB experts into host RAM, **779 experts / 1.24 Gi
 
 | engine | GTX 1070 8 GB | 2× P100 32 GB |
 |---|---:|---:|
-| chat | code | chat | code |
-| llama.cpp b13046 (`--spec-draft-n-max 1`) | 33.6 | 38.7 | 47.5 | 49.3 |
-| llama.cpp b13046 (`--spec-draft-n-max 3`) | — | — | 50.4 | 55.3 |
-| **Strata 0.1.75 (`--spec 3`)** | **44.2** | **50.3** | **85.3** | **98.0** |
+| | chat / code | chat / code |
+| llama.cpp b13046 (`--spec-draft-n-max 1`) | 33.6 / 38.7 | 47.5 / 49.3 |
+| llama.cpp b13046 (`--spec-draft-n-max 3`) | — | 50.4 / 55.3 |
+| **Strata 0.1.75 (`--spec 3`)** | **50.9 / 56.4** | **85.3 / 98.0** |
 
-Strata is **+32% / +30%** on the 1070 and **+80% / +99%** on the P100 pair. Where it comes from:
-speculation depth (llama.cpp gained +6%/+12% just going from 1 to 3 draft tokens), the sm_60-tuned
-kernels (`SM60_PERF` +7.2%, `Q4_OPT` +7.3%) which llama.cpp has no equivalent of — and note sm_60 has
-no DP4A, so ggml is on a generic dequant path there — plus pre-sliced native int8 expert blocks and
-direct-I/O PLE reads instead of walking 11.5 GB of CPU RAM per token.
+Strata is **+51% / +46%** on the 1070 and **+80% / +99%** on the P100 pair. (An earlier run of the same
+1070 config came in at 44.2/50.3 — that measurement had the P100 engine running at the same time,
+competing for host RAM and CPU threads. On a clean box it is 50.5/56.5 either way; `--ple-io mmap`
+(50.9/56.4) and `--ple-io direct` (50.2/56.7) are identical, so the PLE I/O mode is not a lever.)
+
+Where it comes from: speculation depth (llama.cpp gained +6%/+12% just going from 1 to 3 draft tokens),
+the sm_60-tuned kernels (`SM60_PERF` +7.2%, `Q4_OPT` +7.3%) which llama.cpp has no equivalent of —
+and note sm_60 has no DP4A, so ggml is on a generic dequant path there — plus pre-sliced native int8
+expert blocks and direct-I/O PLE reads instead of walking 11.5 GB of CPU RAM per token.
+
+### Host memory footprint (cgroup-verified)
+
+| MemoryMax | peak RSS | chat / code |
+|---|---:|---|
+| 32 GB | 18.0 GiB | 50.9 / 56.4 |
+| 20 GB | 16.4 GiB | — (runs fine) |
+| 18 GB | 18.0 GiB | 35.5 / 40.2 (−30%) |
+| uncapped | 18.1 GiB | 50.2 / 56.7 |
+
+So the 1070 config needs **~18 GiB of host RAM**, and 32 GB leaves ~14 GiB of headroom for page cache.
+Below ~20 GB the trunk/PLE mmap gets squeezed and throughput falls off a cliff (disk reads mid-token).
+The 16.25 GiB of locked expert weights is the floor you can't tune away.
 
 Draft acceptance: Strata 68.6% chat / 86.2% code (P100), llama.cpp 83–90% — Strata speculates deeper,
 so each accepted token costs more drafts.
