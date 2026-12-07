@@ -46,22 +46,39 @@ Run-to-run spread is ±2–3 tok/s, so cache sizes in the 2000–2800 range are 
 
 ## Memory overclock
 
-Pascal has no `nvidia-smi -lmc` support, so the offset goes through NV-CONTROL:
-`sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels=500"`
-(works against the Wayland display; no Xorg server needed, no session restart).
+Pascal has **no** `nvidia-smi -lmc` support ("Setting locked Memory clocks is not supported for GPU").
+It does accept NV-CONTROL offsets, and on this driver those can be applied through the **Wayland**
+display — no Xorg server, no session restart, no coolbits file:
 
-| mem offset | reported mem clock | chat tok/s | code tok/s | Xid |
-|---:|---:|---:|---:|---|
-| +0 | 3802 | 31.4 | 32.9 | 0 |
-| **+500** | **4050** | **33.6** | **38.7** | **0** |
-| +900 | 4252 | 32.0 | 33.5 | 0 |
-| +1200 | 4404 | 30.5 | 39.5 | 0 |
-| +1500 | 4551 | 32.2 | 34.5 | 0 |
+```sh
+sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels=500"
+```
 
-**+500 is the keeper** (user's call, and it survived re-measures best). No Xid errors at any level,
-outputs stayed coherent (greedy code answer identical head across levels).
+| mem offset | reported clock | chat | code | Xid |
+|---:|---:|---:|---:|---:|
+| +0 | 3802 MHz | 31.4 | 32.9 | 0 |
+| +500 | 4050 MHz | 33.6 | 38.7 | 0 |
+| +900 | 4252 MHz | 32.0 | 33.5 | 0 |
+| +1200 | 4404 MHz | 30.5 | 39.5 | 0 |
+| +1500 | 4551 MHz | 32.2 | 34.5 | 0 |
 
-## Final numbers (mem +500, cache 2000, share 0.99, t=10)
+**Honest read: the overclock is worth ~nothing here, and this table overstates it.** Those rows are
+separate server sessions, and the spread (±2–3 tok/s plus a slow thermal / warm-cache drift) is the
+same size as the "gain". A matched A/B with the offsets alternated on a warm server gave
+**+0: 29.45 / 32.34** vs **+900: 29.88 / 32.65** — about **+1.5% / +1.0%**, i.e. noise.
+
+Same under Strata, measured properly:
+
+| Strata on the 1070 | chat | code |
+|---|---:|---:|
+| mem +500 | 43.8 | 50.4 |
+| mem stock | 43.6 | 50.3 |
+
+Zero. The reason is structural: on 8 GB the card holds only ~1.2 GiB of experts and the rest stream
+from host RAM, so the 1070's VRAM bandwidth is never the limiter. Nothing errored and nothing
+corrupted at any offset — it simply doesn't buy throughput.
+
+## Final numbers (cache 2000, share 0.99, t=10, mem +500)
 
 | test | tok/s |
 |---|---:|

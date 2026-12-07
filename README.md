@@ -84,10 +84,17 @@ sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels
 | +1200 | 4404 MHz | 30.5 | 39.5 | 0 |
 | +1500 | 4551 MHz | 32.2 | 34.5 | 0 |
 
-Nothing errored at any offset — no Xid, no throttle, outputs stayed coherent (greedy-output hashes
-matched across levels, which is how you catch *silent* OC corruption). But +1200 and +1500 only buy
-noise. **+500 is the keeper**: it is stable, it costs nothing, and it is the only offset that survived
-re-measurement as a consistent win.
+**Honest correction: the overclock contributes almost nothing, and the table above overstates it.**
+Those rows came from separate server sessions, and the ±2–3 tok/s spread plus a slow thermal/warm-cache
+drift is the same size as the supposed gain. A matched A/B with the offsets alternated on a warm server
+gave **+0: 29.45 / 32.34** vs **+900: 29.88 / 32.65** — about **+1.5% / +1.0%**, which is noise.
+
+The same test under Strata on the same card: **43.8 / 50.4 at +500** versus **43.6 / 50.3 stock**. Zero.
+
+That is structural, not a failed overclock. On 8 GB the card holds only ~1.2 GiB of experts; the rest
+stream from host RAM, so VRAM bandwidth is never the limiter. Nothing errored, nothing corrupted, and
+the offset stayed applied for every published number — it just doesn't buy throughput. Anyone quoting
+a memory-OC win on this workload should show an interleaved A/B, not two separate sessions.
 
 ## The part that matters: we ran their model on our box
 
