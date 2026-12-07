@@ -10,7 +10,8 @@ with a 2018 HEDT CPU feeding it out of DDR4-2400.
 
 | | chat, 256 tok | code, 256 tok |
 |---|---:|---:|
-| **GTX 1070 8 GB, tuned (this report)** | **33.6 tok/s** | **38.7 tok/s** |
+| **GTX 1070 8 GB, llama.cpp (this report)** | **33.6 tok/s** | **38.7 tok/s** |
+| **GTX 1070 8 GB, Strata** | **50.9 tok/s** | **56.4 tok/s** |
 | same, long-form 800-token reply | 32.5 tok/s | — |
 | same config, stock memory clocks | 31.4 | 32.9 |
 | the 1660 Super gist, same model, our box | 31.7 | 34.4 |
@@ -95,6 +96,17 @@ That is structural, not a failed overclock. On 8 GB the card holds only ~1.2 GiB
 stream from host RAM, so VRAM bandwidth is never the limiter. Nothing errored, nothing corrupted, and
 the offset stayed applied for every published number — it just doesn't buy throughput. Anyone quoting
 a memory-OC win on this workload should show an interleaved A/B, not two separate sessions.
+
+### Host memory: it fits in 32 GB easily (cgroup-verified)
+
+| MemoryMax | peak RSS | chat / code |
+|---|---:|---|
+| 32 GB | 18.0 GiB | 50.9 / 56.4 |
+| 20 GB | 16.4 GiB | runs fine |
+| 18 GB | 18.0 GiB | 35.5 / 40.2 (−30%) |
+
+~18 GiB is the working set, 16.25 GiB of which is locked expert weights. At 32 GB there is ~14 GiB of
+page-cache headroom; below ~20 GB the trunk/PLE mmap gets squeezed and throughput falls off a cliff.
 
 ## The part that matters: we ran their model on our box
 
