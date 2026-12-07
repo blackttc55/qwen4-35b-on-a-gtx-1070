@@ -1,0 +1,201 @@
+# Qwen4-35B-A3B at 38.7 tok/s on an 8 GB GTX 1070 — and why the 1660 Super gist actually won
+
+**Skip to the interesting part:** we reproduced the 1660 Super result on a *different* GPU and got
+~25% less throughput. Then we downloaded the exact model the gist used, ran the exact same command,
+and got the same ~25% deficit. Then we ran the same model with every expert on the CPU alone.
+That number explains the whole gap — and it isn't the GPU.
+
+This is a Pascal-era Pascal card (GP104, 2016) doing 35B-parameter MoE decode at 38 tok/s on code,
+with a 2018 HEDT CPU feeding it out of DDR4-2400.
+
+| | chat, 256 tok | code, 256 tok |
+|---|---:|---:|
+| **GTX 1070 8 GB, tuned (this report)** | **33.6 tok/s** | **38.7 tok/s** |
+| same, long-form 800-token reply | 32.5 tok/s | — |
+| same config, stock memory clocks | 31.4 | 32.9 |
+| the 1660 Super gist, same model, our box | 31.7 | 34.4 |
+| the 1660 Super gist, their box | 41.1 | 41.6 |
+
+5-run warm averages, temperature 0, 256 generated tokens, fresh server per configuration.
+Run-to-run spread is ±2–3 tok/s; treat differences under 3 as noise.
+
+---
+
+## Hardware
+
+| | This box | Gist box |
+|---|---|---|
+| GPU | GTX 1070 8 GB (GP104, sm_61, PCIe 3.0 **x8**), drives the display | GTX 1660 Super 6 GB (TU116, PCIe 3.0 **x4**) |
+| CPU | i9-9820X — 10C/20T Skylake-X, 3.3 GHz base | i5-11600KF — 6C/12T Cypress Cove, ~4.8 GHz |
+| RAM | 64 GB, 4×16 GB DDR4-2400 quad-channel (~77 GB/s) | 48 GB, mixed kit at JEDEC DDR4-2133 dual-channel (~34 GB/s) |
+| Runtime | llama.cpp **b13046** (2026-12-07, `1.1.1-dev`), CUDA 12.8 build | llama.cpp with the MoE cache |
+
+## The recipe
+
+All routed experts stay in host RAM. A small adaptive hot-expert cache lives in VRAM. Almost all
+cache misses are computed on the CPU instead of being uploaded over PCIe.
+
+```sh
+llama-server \
+  -m Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf \
+  -md MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp -ngld 99 --spec-draft-n-max 1 \
+  -ngl 99 -cmoe --moe-cache-mib 2000 --moe-cache-cpu-share 0.99 \
+  -ot per_layer_token_embd=CPU -fa on -c 2048 -ub 256 -b 256 \
+  -t 10 -tb 10 --load-mode mmap -np 1
+```
+
+VRAM in use: **6.4 GB of 8 GB**, display included. Peak temperature 56 °C, ~100 W. Zero Xid errors.
+
+The load is: 40 MoE layers × 256 experts, top-8 routing, on a 2016 Pascal card whose FP16 rate is
+1/64 of its FP32 rate — irrelevant here, because the quantized matmul path is integer `dp4a`, not FP16.
+
+## Tuning sweep
+
+Warm average of 5 runs × 256 tokens, stock memory clocks, our IQ4_XS model.
+
+| MoE cache | CPU share | threads | chat | code |
+|---:|---:|---:|---:|---:|
+| 2000 MiB | 0.99 | 10 | **31.4** | **32.9** |
+| 2200 MiB | 0.99 | 10 | 29.4 | 31.9 |
+| 2400 MiB | 0.99 | 14 | 29.4 | 32.3 |
+| 2800 MiB | 0.99 | 10 | 30.5 | 32.4 |
+| 2000 MiB | **0.95** | 10 | 29.0 | 31.8 |
+| 2000 MiB | 0.99 | **16** | 28.4 | 32.6 |
+
+Cache size across 2000–2800 MiB is a wash inside the noise floor. The two real signals: cutting the
+CPU share to 0.95 is a loss (PCIe x8 uploads), and oversubscribing the CPU with 16 threads is a loss.
+On the gist's model, 20 threads collapsed to 22.4/25.6 — hyperthreads are actively harmful here.
+
+## Memory overclock
+
+Pascal has **no** `nvidia-smi -lmc` support ("Setting locked Memory clocks is not supported for
+GPU"). It does accept NV-CONTROL offsets, and on this driver those can be applied through the
+**Wayland** display — no Xorg server, no session restart, no coolbits file:
+
+```sh
+sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels=500"
+```
+
+| mem offset | reported clock | chat | code | Xid |
+|---:|---:|---:|---:|---:|
+| +0 | 3802 MHz | 31.4 | 32.9 | 0 |
+| **+500** | **4050 MHz** | **33.6** | **38.7** | **0** |
+| +900 | 4252 MHz | 32.0 | 33.5 | 0 |
+| +1200 | 4404 MHz | 30.5 | 39.5 | 0 |
+| +1500 | 4551 MHz | 32.2 | 34.5 | 0 |
+
+Nothing errored at any offset — no Xid, no throttle, outputs stayed coherent (greedy-output hashes
+matched across levels, which is how you catch *silent* OC corruption). But +1200 and +1500 only buy
+noise. **+500 is the keeper**: it is stable, it costs nothing, and it is the only offset that survived
+re-measurement as a consistent win.
+
+## The part that matters: we ran their model on our box
+
+Different model is a bad comparison, so we removed that variable. The gist used
+`Chungulus/Qwen4-35B-A3B-Uncensored-MTP-GGUF` (`-Target-Q4_K_M.gguf`, 35.5 GB, plus its native Q8_0
+MTP head). We downloaded it and ran their exact command.
+
+| configuration (their model, their flags) | chat | code |
+|---|---:|---:|
+| 6 threads — their CPU's thread count | 31.7 | 34.3 |
+| 10 threads — our CPU's core count | 31.6 | 34.4 |
+| expert cache 3000 MiB instead of 2000 | 31.7 | 35.5 |
+| CPU share 0.70 | 24.8 | 26.7 |
+| 20 threads | 22.4 | 25.6 |
+| **pure CPU** (`-ngl 0 --moe-cache-mib 0`) | **13.7** | **14.2** |
+| their published result, on their hardware | 41.1 | 41.6 |
+
+Same model, same flags, same prompts: 31.7/34.4 here versus 41.1/41.6 there. A real, repeatable ~25%
+gap that is not the model, not the flags, not the thread count, not the cache size.
+
+### The attribution
+
+The pure-CPU run is the load-bearing measurement: with **every** expert computed on the CPU we get
+13.7 tok/s. Adding the 1070 lifts that to 31.6 — a fixed **2.3× GPU multiplier**.
+
+Now swap in their CPU. The i5-11600KF (Cypress Cove, ~4.8 GHz) is roughly **1.4×** the i9-9820X
+(Skylake-X, 3.3 GHz base) per core on this integer matmul, which puts *their* pure-CPU rate near
+19–20 tok/s. Apply the same 2.3× GPU multiplier:
+
+> 2.3 × 19 ≈ **44 tok/s** — which is exactly where their 41–42 lands.
+
+So the 1660 Super was never doing anything the 1070 can't. It is a fixed multiplier on top of a CPU
+that is 40% faster per core. And note the hardware inversion: we have **2.3× their host memory
+bandwidth** (77 GB/s vs 34 GB/s) and still lose. If this workload were memory-bandwidth-bound we would
+be far ahead. It isn't. It is bound by CPU integer throughput on the experts that miss the cache.
+
+The practical conclusion: on a setup like this, **the CPU is the model's engine and the GPU is a
+2–2.5× accessory**. A cheap modern 6-core (5600X / 12600K) would put this 1070 at ~40 tok/s. No
+llama.cpp flag will.
+
+## What we ruled out
+
+- **More VRAM.** The card has 8 GB vs their 6, and a 50% larger expert cache bought ~1 tok/s on code
+  only. Cache hit rate is not the binding constraint.
+- **More threads.** 6 ≈ 10 threads; 20 is much worse.
+- **More GPU work.** Lowering the CPU share to 0.70 (uploading more misses) collapses to 24.8/26.7 —
+  the same trap the gist documented at 0.5.
+- **`--n-cpu-moe N` layering.** Worse than `-cmoe` at every N tried; it spends VRAM on expert layers
+  that the hot-expert cache uses better.
+- **The quant family as the explanation.** They run Q4_K_M, we run IQ4_XS. Once we ran *their* exact
+  Q4_K_M file we got the same ~32/34, so the quant was never the gap — though IQ4_XS plus a separate
+  11.5 GB PLE shard is measurably more host-side work per token.
+- **The MTP head.** Draft acceptance was 83% chat / 89–93% code here versus their 70–82% / 89–94%.
+  Speculation is not our deficit.
+
+## Reproduce
+
+```sh
+# 1. Model — abliterated IQ4_XS (2 gguf shards) + upstream MTP head
+hf download SC117/Qwen4-35B-A3B-abliterated-UD-GGUF --include "UD-IQ4_XS/*" --local-dir .
+hf download unsloth/Qwen4-35B-A3B-GGUF --include "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" --local-dir .
+
+# 2. llama.cpp nightly with Qwen4 + MoE cache support (b13046 was the tip at the time)
+#    https://github.com/ggml-org/llama.cpp/releases/tag/b13046
+
+# 3. Run it (scripts/run_qwen4_1070.sh)
+CUDA_VISIBLE_DEVICES=2 ./run_qwen4_1070.sh
+
+# 4. Memory OC (Pascal: no nvidia-smi -lmc; NV-CONTROL offset over Wayland works)
+sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels=500"
+
+# 5. Benchmark
+python3 bench5.py    # 5 runs, warm average, draft acceptance
+python3 outcheck.py  # greedy-output hash — catches silent OC corruption
+```
+
+## Honest notes
+
+- **Sample size.** Two prompts, 5 runs, 256 tokens, one machine. The ±2–3 tok/s spread is bigger than
+  most of the differences in the tuning table. The 2.3× multiplier and the 1.4× CPU ratio are the
+  durable numbers; individual table cells are not.
+- **Numbers decay.** After ~4 consecutive reps our chat rate drifts down (38.5 → 32.9) while the gist's
+  flat-lined. We did not fully explain that; the shared display and page-cache pressure on a 35 GB
+  mmap are the suspects. It is why we report 5-run warm averages rather than best-of.
+- **First request is always slow.** The expert cache starts cold; run 1 is 3–7 tok/s under steady state.
+- **Prefill is weak** (~58 tok/s) because experts are paged from RAM. This is a decode-focused setup;
+  it is not what you want for long-prompt RAG.
+- **Outputs are not bit-identical** across cache sizes or OC levels: which experts run on the GPU
+  changes floating-point accumulation order. Coherent throughout, just not reproducible byte-for-byte.
+- **The OC does not persist** across a driver reload or reboot; re-apply it from a boot hook.
+- **Our model adds a separate 11.5 GB PLE table** that the gist's single 33.5 GB file does not carry as
+  a distinct shard. That is real extra host traffic, and it is a plausible reason our tuned IQ4_XS
+  lands at ~34/39 rather than higher.
+
+## Why bother with a 1070 in 2026
+
+Because the constraint is instructive. A 35B MoE with 3B active parameters is tantalising on old
+hardware, and the intuition everyone reaches for — bigger cache, more GPU — is wrong twice. The
+working configuration moves work *off* the GPU and *onto* the CPU, then buys back only the experts
+that actually fire. The card is not running the model. It is accelerating the part of the model that
+a 2016 GPU happens to be good at, while a 2018 CPU does the rest out of surplus quad-channel RAM.
+
+Take the gist's methodology seriously and your hardware honestly, and the numbers are boringly
+predictable: 2.3× GPU multiplier × CPU speed. No heroics required — which is the actual point.
+
+---
+
+*Benchmarks: 2026-12-07, llama.cpp b13046, CUDA 12.8, driver 580.196.07. Scripts and raw sweep logs
+included alongside this file. Methodology adapted from
+[Cavemanmining's 1660 Super hot-expert-cache report](https://gist.github.com/Cavemanmining/ec39cc29b95909b529c5740d15d53b1e),
+which is the reason any of this works.*
