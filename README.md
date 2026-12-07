@@ -218,3 +218,49 @@ predictable: 2.3× GPU multiplier × CPU speed. No heroics required — which is
 included alongside this file. Methodology adapted from
 [Cavemanmining's 1660 Super hot-expert-cache report](https://gist.github.com/Cavemanmining/ec39cc29b95909b529c5740d15d53b1e),
 which is the reason any of this works.*
+
+---
+
+## Pre-registered predictions: RTX 5060 8 GB on Core Ultra 4 (Nova Lake)
+
+*Written 2026-12-07, before the hardware exists. Scored when it does — including the misses.*
+
+### Scorecard: what this page already got wrong
+
+| claim, as published | verdict |
+|---|---|
+| "+500 memory offset is the sweet spot, 33.6/38.7 vs 31.4/32.9" | **wrong** — interleaved A/B gives +1.5%/+1.0%, i.e. noise |
+| "Strata on the 1070 runs at 44.2 / 50.3" | **wrong** — the P100 engine was competing for RAM and CPU; clean box is 50.9 / 56.4 |
+| "It's the CPU, not the card" (GPU = 2.3× multiplier) | held — pure CPU 13.7 → 31.6 tok/s with the card |
+| "Cache size dominates on Pascal" | held — 7 GB → 40.4, 9 GB → 45.9, 11 GB → 48.4 on one card |
+| "PCIe ×16 wouldn't help at `share 0.99`" | untested; reasoning only (~0.3% link utilization) |
+
+Two of five wrong, both in the same direction: *comparing two sessions and calling it an effect.*
+That is the failure mode to watch on the next box too.
+
+### Predictions to check
+
+1. **Strata on a 5060: 100–130 tok/s** chat/code. Floor if things go badly: 70–90.
+2. **llama.cpp on the same box: 55–75** — Strata's kernel advantage should persist, but the gap narrows
+   as the link stops being the constraint.
+3. **The optimum config moves.** `--moe-cache-cpu-share` 0.99 → **0.5–0.7**; `--pcie-frac` 0.05 → **0.2–0.4**.
+   At 31.5 GB/s (Gen5 ×8) uploads stop being poison and the GPU should take over the majority of misses.
+4. **Resident experts rise from 779 to ~2,500–4,000** — still under 5% of the 10,240, because 8 GB is 8 GB.
+5. **Pure CPU on a Nova Lake part at DDR5-8000: 25–30 tok/s** (measured here: 13.7).
+6. **A GDDR7 memory overclock buys ≤2%**, i.e. noise again, for the same structural reason: nothing in
+   this workload saturates VRAM bandwidth when the working set doesn't fit.
+7. **It loses to the P100 pair at long context.** At 32K+ tokens the 8 GB card should fall below
+   85.3 / 98.0 — KV plus weights stop fitting and streaming has no cache to amortise into.
+
+### What would falsify the model
+
+- If sm_120 builds fine **and** the 5060 still lands under 70 tok/s, then residency dominates the link,
+  and my "4× PCIe ≈ 2× throughput" reasoning is wrong.
+- If `--moe-cache-cpu-share 0.99` is *still* optimal at 31.5 GB/s, then upload cost was never the
+  constraint and the whole PCIe story for 8 GB cards is a red herring.
+
+### Scoring protocol
+
+Same two prompts, 256 generated tokens, temp 0, thinking off, fresh server per configuration,
+5-run warm average — `bench5.py` / `bench_strata.py` in this repo. **Machine idle of other engines**;
+that mistake alone cost 6 tok/s on the last round.
