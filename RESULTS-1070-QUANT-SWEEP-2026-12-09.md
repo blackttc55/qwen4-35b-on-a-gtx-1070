@@ -125,3 +125,30 @@ compute left to speed up.
   mean anything. The cache ramp is a 10-point effect and is safe.
 - One card, one box, one driver. Nothing here is a quality claim — probe before you trust an IQ1 quant
   with real work.
+
+## Addendum 2026-12-09 — the memory overclock pays now (+2.3% code)
+
+The 12-07 conclusion "the +500 memory offset is noise" was measured when only ~50% of experts were
+resident (IQ4_XS, and llama.cpp before it). IQ1_S changes the regime, so it was retested the same way as
+every other claim here: one warm engine, only the offset moving, order interleaved
+(stock, +500, +500, stock), 8 reps per prompt, memory clock sampled continuously.
+
+| arm | mem clock | chat | code |
+|---|---:|---:|---:|
+| stock (a) | 3802 MHz | 66.90 | 76.70 |
+| **+500 (a)** | **4050 MHz** | 67.40 | **78.60** |
+| **+500 (b)** | **4050 MHz** | 66.20 | **78.70** |
+| stock (b) | 3802 MHz | 66.20 | 77.10 |
+| **mean delta** | +248 MHz | **+0.4%** | **+2.3%** |
+
+Paired code deltas +1.90 / +1.60 tok/s; chat deltas +0.50 / 0.00 — code is ~3x arm-to-arm noise
+(sd 0.20 stock, 0.05 with the offset) and chat is inside it. Peak 67 C, 60-68 W of 150 W, zero Xid.
+
+**Why the flip.** Decode here is not bandwidth-bound in general — that is why 2-bit did not help and why
+Q4_K_M beats IQ2_XS on the P100. But at 93.5% residency the expert stream is read out of VRAM instead of
+PCIe/host RAM, so VRAM bandwidth enters the window. The code prompt (acceptance 82-84%, longer token runs
+per verification window) is the shape that shows it; chat (61-65%) does not.
+
+Practically: `sudo nvidia-settings -a "[gpu:0]/GPUMemoryTransferRateOffsetAllPerformanceLevels=500"`
+**after every driver load** (it does not persist), reset with `=0`. It buys no VRAM — this card is still
+339 MiB from the wall at 3,800 slots — so do not spend the offset as if it were headroom.
