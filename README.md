@@ -28,6 +28,10 @@ at a 3800-slot cache, so barely anything goes over PCIe or to the host. The 4-bi
 get past ~half-resident. Full table, cache ramp, knob tests (spec depth, `--pcie-frac`, `STRATA_Q8_SM60`)
 and the CPU-clock A/B are in **[RESULTS-1070-QUANT-SWEEP-2026-12-09.md](RESULTS-1070-QUANT-SWEEP-2026-12-09.md)**.
 
+**Live page (graphs):** https://blackttc55.github.io/qwen4-35b-on-a-gtx-1070/ — the
+sweep, the cache ramp, the 8 GB VRAM wall, the knob deltas and the prefill curves as inline
+SVG, generated from the raw arm logs by `make_page.py`.
+
 **Card comparison:** [COMPARISON-1070-vs-P100-2026-12-09.md](COMPARISON-1070-vs-P100-2026-12-09.md) —
 the same eight quant tiers on a 16 GB Tesla P100, each card tuned to its own ceiling: **1070 = 67.3/76.0
 tok/s on IQ1_S (93.5% of 6.89 GiB of experts resident)**, **P100 = 91.3/102.9 on Q4_K_M (89% of 18.77 GiB

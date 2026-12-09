@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4-35B-A3B on a GTX 1070 — 76 tok/s on 8 GB of Pascal</title>
+<meta name="description" content="A 35B-parameter MoE decoding at 76 tok/s on an 8 GB GTX 1070, and the quant sweep that got it there.">
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3;
+           --dim:#9aa4af; --acc:#3fb950; --acc2:#58a6ff; --amber:#d29922; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+          font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+          -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1040px; margin:0 auto; padding:56px 24px 120px; }
+  header.hero { border-bottom:1px solid var(--line); padding-bottom:28px; margin-bottom:8px; }
+  .eyebrow { color:var(--acc); font-size:.8rem; letter-spacing:.14em; text-transform:uppercase; font-weight:700; }
+  h1 { font-size:2.35rem; line-height:1.15; margin:.35em 0 .3em; letter-spacing:-.025em; }
+  h1 .em { color:var(--acc); }
+  .sub { color:var(--dim); font-size:1.05rem; max-width:70ch; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+  .chip { border:1px solid var(--line); background:var(--panel); border-radius:999px;
+           padding:4px 11px; font-size:.8rem; color:var(--dim); }
+  h2 { font-size:1.3rem; margin:56px 0 14px; letter-spacing:-.01em; }
+  h2:before { content:""; display:inline-block; width:3px; height:1.05em; background:var(--acc);
+               margin-right:11px; vertical-align:-.16em; border-radius:2px; }
+  h3 { font-size:1rem; margin:28px 0 6px; color:var(--acc2); }
+  p, li { color:var(--fg); }
+  a { color:var(--acc2); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin:30px 0 6px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .kpi .n { font-size:1.85rem; font-weight:680; color:var(--acc); letter-spacing:-.02em;
+             font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--dim); font-size:.78rem; text-transform:uppercase; letter-spacing:.08em; margin-top:2px; }
+  figure { margin:26px 0; background:var(--panel); border:1px solid var(--line);
+            border-radius:14px; padding:18px 18px 10px; }
+  figcaption { color:var(--dim); font-size:.86rem; margin-top:6px; padding:0 4px 6px; }
+  table { width:100%; border-collapse:collapse; margin:16px 0; font-size:.93rem; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; font-size:.76rem; text-transform:uppercase; letter-spacing:.06em; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  td.b { color:var(--acc); font-weight:640; }
+  tr:hover td { background:rgba(88,166,255,.05); }
+  .muted { color:var(--dim); }
+  pre { background:#0b0f14; border:1px solid var(--line); border-radius:12px; padding:16px 18px;
+         overflow-x:auto; font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.88em;
+          background:#1b2029; padding:.12em .38em; border-radius:4px; }
+  pre code { background:none; padding:0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h4 { margin:0 0 6px; font-size:.95rem; }
+  .note { border-left:3px solid var(--amber); background:rgba(210,153,34,.07);
+           padding:12px 16px; border-radius:0 10px 10px 0; margin:20px 0; }
+  .note strong { color:var(--amber); }
+  footer { margin-top:64px; padding-top:22px; border-top:1px solid var(--line); color:var(--dim); font-size:.88rem; }
+  nav.toc { display:flex; flex-wrap:wrap; gap:14px; margin-top:22px; font-size:.86rem; }
+  nav.toc a { color:var(--dim); }
+  nav.toc a:hover { color:var(--acc2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Pascal inference log · 2026-12-09</div>
+  <h1>A 35B-parameter MoE at <span class="em">76 tok/s</span> on an 8 GB GTX 1070</h1>
+  <p class="sub">Eight quant tiers, one card, one question: what actually makes a 2016 gaming GPU fast at
+  mixture-of-experts decode? The answer is not the kernels, and it is not the CPU. It is how many experts
+  you can keep in 8 GB of VRAM — which makes the smallest quant the fastest one.</p>
+  <div class="chips">
+    <span class="chip">GTX 1070 8 GB · GP104 · sm_61</span>
+    <span class="chip">Qwen4-35B-A3B · 35B total / ~3B active</span>
+    <span class="chip">Strata 0.1.77 · v0.2.29</span>
+    <span class="chip">i9-9820X 4.6 GHz · DDR4-2400</span>
+    <span class="chip">driver 580.196.07</span>
+  </div>
+  <nav class="toc">
+    <a href="#result">Result</a><a href="#ladder">The ladder</a><a href="#ramp">Cache ramp</a>
+    <a href="#vram">The 8 GB wall</a><a href="#knobs">What does not pay</a>
+    <a href="#prefill">Prefill &amp; the second card</a><a href="#config">Configuration</a>
+    <a href="#repro">Reproduce</a>
+  </nav>
+</header>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">67.3 / 76.0</div><div class="l">chat / code tok/s</div></div>
+  <div class="kpi"><div class="n">93.5%</div><div class="l">expert cache hit rate</div></div>
+  <div class="kpi"><div class="n">6.89 GiB</div><div class="l">experts resident in 8 GB</div></div>
+  <div class="kpi"><div class="n">3,800</div><div class="l">cache slots (of 10,240)</div></div>
+</div>
+
+<h2 id="result">The result in one paragraph</h2>
+<p>UD-IQ1_S decodes at <strong>67.3 tok/s (chat)</strong> and <strong>76.0 tok/s
+(code)</strong> on a card that is also driving the display, with a 6.89 GiB expert set and
+<strong>93.5% of expert lookups hitting VRAM</strong>. The previous best on this card was IQ2_XS at
+59.5 / 64.9 — same engine, same harness, three days earlier. The gain is <strong>+13% chat / +17%
+code</strong> and it came from going <em>down</em> two quant tiers, because on an 8 GB card the binding
+constraint is residency, not arithmetic. Every expert that is not in VRAM has to be fetched over PCIe or
+computed on the host CPU; the model has 10,240 of them.</p>
+
+<figure>
+<svg viewBox="0 0 900 430" width="100%" role="img"  style="max-width:900px;height:auto;display:block;margin:0 auto"><line x1="68" y1="366" x2="750" y2="366" stroke="#30363d" stroke-width="1"/><line x1="68" y1="30" x2="68" y2="366" stroke="#30363d" stroke-width="1"/><line x1="168.3" y1="366" x2="168.3" y2="371" stroke="#30363d"/><text x="168.3" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">8 GiB</text><line x1="268.6" y1="366" x2="268.6" y2="371" stroke="#30363d"/><text x="268.6" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">10 GiB</text><line x1="368.9" y1="366" x2="368.9" y2="371" stroke="#30363d"/><text x="368.9" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">12 GiB</text><line x1="469.2" y1="366" x2="469.2" y2="371" stroke="#30363d"/><text x="469.2" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">14 GiB</text><line x1="569.5" y1="366" x2="569.5" y2="371" stroke="#30363d"/><text x="569.5" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">16 GiB</text><line x1="669.8" y1="366" x2="669.8" y2="371" stroke="#30363d"/><text x="669.8" y="386" fill="#9aa4af" font-size="12" text-anchor="middle">18 GiB</text><line x1="63" y1="366.0" x2="68" y2="366.0" stroke="#30363d"/><line x1="68" y1="366.0" x2="750" y2="366.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="370.0" fill="#9aa4af" font-size="12" text-anchor="end">0</text><line x1="63" y1="306.0" x2="68" y2="306.0" stroke="#30363d"/><line x1="68" y1="306.0" x2="750" y2="306.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="310.0" fill="#9aa4af" font-size="12" text-anchor="end">20</text><line x1="63" y1="246.0" x2="68" y2="246.0" stroke="#30363d"/><line x1="68" y1="246.0" x2="750" y2="246.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="250.0" fill="#9aa4af" font-size="12" text-anchor="end">40</text><line x1="63" y1="186.0" x2="68" y2="186.0" stroke="#30363d"/><line x1="68" y1="186.0" x2="750" y2="186.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="190.0" fill="#9aa4af" font-size="12" text-anchor="end">60</text><line x1="63" y1="126.0" x2="68" y2="126.0" stroke="#30363d"/><line x1="68" y1="126.0" x2="750" y2="126.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="130.0" fill="#9aa4af" font-size="12" text-anchor="end">80</text><line x1="63" y1="66.0" x2="68" y2="66.0" stroke="#30363d"/><line x1="68" y1="66.0" x2="750" y2="66.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="70.0" fill="#9aa4af" font-size="12" text-anchor="end">100</text><text x="409" y="406" fill="#9aa4af" font-size="12" text-anchor="middle">expert set size (GiB of routed experts)</text><text transform="translate(16,198) rotate(-90)" fill="#9aa4af" font-size="12" text-anchor="middle">decode tok/s (256 tok, T=0)</text><polyline points="112.6,108.1 162.8,116.5 242.5,105.9 386.9,109.7 429.1,119.7 520.8,108.7 642.2,121.7 708.4,98.6" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="112.6" cy="108.1" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 86.0</title></circle><circle cx="162.8" cy="116.5" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 83.2</title></circle><circle cx="242.5" cy="105.9" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 86.7</title></circle><circle cx="386.9" cy="109.7" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 85.4</title></circle><circle cx="429.1" cy="119.7" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 82.1</title></circle><circle cx="520.8" cy="108.7" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 85.8</title></circle><circle cx="642.2" cy="121.7" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 81.4</title></circle><circle cx="708.4" cy="98.6" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 89.1</title></circle><polyline points="112.6,79.3 162.8,72.2 242.5,95.1 386.9,85.7 429.1,103.7 520.8,77.9 642.2,91.7 708.4,50.9" fill="none" stroke="#bc8cff" stroke-width="2.0" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="112.6" cy="79.3" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 95.6</title></circle><circle cx="162.8" cy="72.2" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 97.9</title></circle><circle cx="242.5" cy="95.1" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 90.3</title></circle><circle cx="386.9" cy="85.7" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 93.4</title></circle><circle cx="429.1" cy="103.7" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 87.4</title></circle><circle cx="520.8" cy="77.9" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 96.0</title></circle><circle cx="642.2" cy="91.7" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 91.4</title></circle><circle cx="708.4" cy="50.9" r="3.6" fill="#0d1117" stroke="#bc8cff" stroke-width="2"><title>P100 105.0</title></circle><polyline points="112.6,164.0 162.8,168.1 242.5,184.4 386.9,200.6 429.1,211.0 520.8,215.7 642.2,205.8 708.4,220.2" fill="none" stroke="#3fb950" stroke-width="2.2"  stroke-linejoin="round" stroke-linecap="round"/><circle cx="112.6" cy="164.0" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 67.3</title></circle><circle cx="162.8" cy="168.1" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 66.0</title></circle><circle cx="242.5" cy="184.4" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 60.5</title></circle><circle cx="386.9" cy="200.6" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 55.1</title></circle><circle cx="429.1" cy="211.0" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 51.7</title></circle><circle cx="520.8" cy="215.7" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 50.1</title></circle><circle cx="642.2" cy="205.8" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 53.4</title></circle><circle cx="708.4" cy="220.2" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 48.6</title></circle><polyline points="112.6,138.0 162.8,139.1 242.5,167.5 386.9,179.5 429.1,196.3 520.8,196.1 642.2,183.3 708.4,204.6" fill="none" stroke="#d29922" stroke-width="2.2"  stroke-linejoin="round" stroke-linecap="round"/><circle cx="112.6" cy="138.0" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 76.0</title></circle><circle cx="162.8" cy="139.1" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 75.6</title></circle><circle cx="242.5" cy="167.5" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 66.2</title></circle><circle cx="386.9" cy="179.5" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 62.2</title></circle><circle cx="429.1" cy="196.3" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 56.6</title></circle><circle cx="520.8" cy="196.1" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 56.6</title></circle><circle cx="642.2" cy="183.3" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 60.9</title></circle><circle cx="708.4" cy="204.6" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title>1070 53.8</title></circle><text x="112.6" y="134" fill="#9aa4af" font-size="11" text-anchor="middle">IQ1_S</text><text x="162.8" y="138" fill="#9aa4af" font-size="11" text-anchor="middle">IQ1_M</text><text x="242.5" y="158" fill="#9aa4af" font-size="11" text-anchor="middle">IQ2_XS</text><text x="386.9" y="175" fill="#9aa4af" font-size="11" text-anchor="middle">Q2_K_XL</text><text x="429.1" y="185" fill="#9aa4af" font-size="11" text-anchor="middle">IQ3_XXS</text><text x="520.8" y="190" fill="#9aa4af" font-size="11" text-anchor="middle">Q3_K_XL</text><text x="642.2" y="180" fill="#9aa4af" font-size="11" text-anchor="middle">IQ4_XS</text><text x="708.4" y="194" fill="#9aa4af" font-size="11" text-anchor="middle">Q4_K_M</text><text x="708" y="194" fill="#9aa4af" font-size="11" text-anchor="middle">Q4_K_M</text><line x1="74" y1="42" x2="100" y2="42" stroke="#3fb950" stroke-width="2.4" /><circle cx="87" cy="42" r="3.4" fill="#0d1117" stroke="#3fb950" stroke-width="2"/><text x="108" y="46" fill="#e6edf3" font-size="13">1070 8 GB — chat</text><line x1="242" y1="42" x2="268" y2="42" stroke="#d29922" stroke-width="2.4" /><circle cx="255" cy="42" r="3.4" fill="#0d1117" stroke="#d29922" stroke-width="2"/><text x="276" y="46" fill="#e6edf3" font-size="13">1070 — code</text><line x1="410" y1="42" x2="436" y2="42" stroke="#58a6ff" stroke-width="2.4" stroke-dasharray="6 5"/><circle cx="423" cy="42" r="3.4" fill="#0d1117" stroke="#58a6ff" stroke-width="2"/><text x="444" y="46" fill="#e6edf3" font-size="13">P100 16 GB — chat</text><line x1="578" y1="42" x2="604" y2="42" stroke="#bc8cff" stroke-width="2.4" stroke-dasharray="6 5"/><circle cx="591" cy="42" r="3.4" fill="#0d1117" stroke="#bc8cff" stroke-width="2"/><text x="612" y="46" fill="#e6edf3" font-size="13">P100 — code</text><text x="68" y="418" fill="#9aa4af" font-size="11.5">Smaller expert set → more of it fits in 8 GB → faster. On 16 GB the curve is flat: everything fits.</text></svg>
+<figcaption><strong>Expert-set size vs decode speed.</strong> The 1070 (solid) is monotone: shave a gigabyte of
+experts and more of them fit, so it runs faster. The 16 GB Tesla P100 (dashed) is flat, because at 16 GB every
+tier above ~9 GiB is 89-100% resident and only the dequant kernel differentiates them.</figcaption>
+</figure>
+
+<h2 id="ladder">The ladder</h2>
+<table>
+  <tr><th>tier</th><th class="n">experts</th><th class="n">cache</th><th class="n">hit</th>
+      <th class="n">1070 chat</th><th class="n">1070 code</th><th class="n">P100 (16 GB)</th></tr>
+  <tr><td><code>IQ1_S</code></td><td class="n">6.89</td><td class="n">3800</td><td class="n">93.5%</td><td class="n b">67.3</td><td class="n b">76.0</td><td class="n muted">86.0 / 95.6</td></tr>
+<tr><td><code>IQ1_M</code></td><td class="n">7.89</td><td class="n">3400</td><td class="n">89.8%</td><td class="n b">66.0</td><td class="n b">75.6</td><td class="n muted">83.2 / 97.9</td></tr>
+<tr><td><code>IQ2_XS</code></td><td class="n">9.48</td><td class="n">2400</td><td class="n">81.7%</td><td class="n b">60.5</td><td class="n b">66.2</td><td class="n muted">86.7 / 90.3</td></tr>
+<tr><td><code>Q2_K_XL</code></td><td class="n">12.36</td><td class="n">1800</td><td class="n">75.0%</td><td class="n b">55.1</td><td class="n b">62.2</td><td class="n muted">85.4 / 93.4</td></tr>
+<tr><td><code>IQ3_XXS</code></td><td class="n">13.20</td><td class="n">1600</td><td class="n">72.3%</td><td class="n b">51.7</td><td class="n b">56.6</td><td class="n muted">82.1 / 87.4</td></tr>
+<tr><td><code>Q3_K_XL</code></td><td class="n">15.03</td><td class="n">1600</td><td class="n">64.9%</td><td class="n b">50.1</td><td class="n b">56.6</td><td class="n muted">85.8 / 96.0</td></tr>
+<tr><td><code>IQ4_XS</code> <span class="muted">(12-08)</span></td><td class="n">17.45</td><td class="n">855</td><td class="n">50.0%</td><td class="n b">53.4</td><td class="n b">60.9</td><td class="n muted">81.4 / 91.4</td></tr>
+<tr><td><code>Q4_K_M</code> <span class="muted">(12-08)</span></td><td class="n">18.77</td><td class="n">600</td><td class="n">35.0%</td><td class="n b">48.6</td><td class="n b">53.8</td><td class="n muted">89.1 / 105.0</td></tr>
+</table>
+<p class="muted">256-token generations, temperature 0, thinking off, 8 reps, warm mean of the last 7,
+engine-side timings. Run-to-run spread ±2-3 tok/s. Tiers marked (12-08) are the earlier reference arms —
+they were measured before the IQ1 work and are kept for shape, not for decimal places. The P100 column is a
+16 GB Tesla in the same box on the same day, each card tuned to its own ceiling:
+<a href="https://blackttc55.github.io/qwen4-35b-a3b-on-a-tesla-p100/compare.html">full comparison</a>.</p>
+
+<h2 id="ramp">The cache ramp is the whole tune</h2>
+<p>The single largest knob on this card is `--expert-cache`, and it is monotone right up to the VRAM wall.
+Nothing else comes close: the total spread across every other flag is inside the run-to-run noise.</p>
+
+<figure>
+<svg viewBox="0 0 900 400" width="100%" role="img"  style="max-width:900px;height:auto;display:block;margin:0 auto"><line x1="68" y1="336" x2="770" y2="336" stroke="#30363d" stroke-width="1"/><line x1="68" y1="28" x2="68" y2="336" stroke="#30363d" stroke-width="1"/><line x1="103.1" y1="336" x2="103.1" y2="341" stroke="#30363d"/><text x="103.1" y="356" fill="#9aa4af" font-size="12" text-anchor="middle">1600</text><line x1="313.7" y1="336" x2="313.7" y2="341" stroke="#30363d"/><text x="313.7" y="356" fill="#9aa4af" font-size="12" text-anchor="middle">2200</text><line x1="524.3" y1="336" x2="524.3" y2="341" stroke="#30363d"/><text x="524.3" y="356" fill="#9aa4af" font-size="12" text-anchor="middle">2800</text><line x1="734.9" y1="336" x2="734.9" y2="341" stroke="#30363d"/><text x="734.9" y="356" fill="#9aa4af" font-size="12" text-anchor="middle">3400</text><line x1="63" y1="336.0" x2="68" y2="336.0" stroke="#30363d"/><line x1="68" y1="336.0" x2="770" y2="336.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="340.0" fill="#9aa4af" font-size="12" text-anchor="end">40</text><line x1="63" y1="259.0" x2="68" y2="259.0" stroke="#30363d"/><line x1="68" y1="259.0" x2="770" y2="259.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="263.0" fill="#9aa4af" font-size="12" text-anchor="end">50</text><line x1="63" y1="182.0" x2="68" y2="182.0" stroke="#30363d"/><line x1="68" y1="182.0" x2="770" y2="182.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="186.0" fill="#9aa4af" font-size="12" text-anchor="end">60</text><line x1="63" y1="105.0" x2="68" y2="105.0" stroke="#30363d"/><line x1="68" y1="105.0" x2="770" y2="105.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="109.0" fill="#9aa4af" font-size="12" text-anchor="end">70</text><line x1="63" y1="28.0" x2="68" y2="28.0" stroke="#30363d"/><line x1="68" y1="28.0" x2="770" y2="28.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="59" y="32.0" fill="#9aa4af" font-size="12" text-anchor="end">80</text><text x="419" y="376" fill="#9aa4af" font-size="12" text-anchor="middle">expert cache slots (of 10,240)</text><text transform="translate(16,182) rotate(-90)" fill="#9aa4af" font-size="12" text-anchor="middle">decode tok/s</text><polyline points="103.1,172.1 313.7,144.6 524.3,136.0 734.9,131.8" fill="none" stroke="#3fb950" stroke-width="2.2"  stroke-linejoin="round" stroke-linecap="round"/><circle cx="103.1" cy="172.1" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title></title></circle><circle cx="313.7" cy="144.6" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title></title></circle><circle cx="524.3" cy="136.0" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title></title></circle><circle cx="734.9" cy="131.8" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title></title></circle><polyline points="103.1,94.1 313.7,75.3 524.3,67.1 734.9,62.3" fill="none" stroke="#d29922" stroke-width="2.2"  stroke-linejoin="round" stroke-linecap="round"/><circle cx="103.1" cy="94.1" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title></title></circle><circle cx="313.7" cy="75.3" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title></title></circle><circle cx="524.3" cy="67.1" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title></title></circle><circle cx="734.9" cy="62.3" r="3.6" fill="#0d1117" stroke="#d29922" stroke-width="2"><title></title></circle><text x="103.1" y="190" fill="#9aa4af" font-size="10.5" text-anchor="middle">76%</text><text x="313.7" y="163" fill="#9aa4af" font-size="10.5" text-anchor="middle">82%</text><text x="524.3" y="154" fill="#9aa4af" font-size="10.5" text-anchor="middle">88%</text><text x="734.9" y="150" fill="#9aa4af" font-size="10.5" text-anchor="middle">92%</text><line x1="74" y1="38" x2="100" y2="38" stroke="#3fb950" stroke-width="2.4" /><circle cx="87" cy="38" r="3.4" fill="#0d1117" stroke="#3fb950" stroke-width="2"/><text x="108" y="42" fill="#e6edf3" font-size="13">chat</text><line x1="242" y1="38" x2="268" y2="38" stroke="#d29922" stroke-width="2.4" /><circle cx="255" cy="38" r="3.4" fill="#0d1117" stroke="#d29922" stroke-width="2"/><text x="276" y="42" fill="#e6edf3" font-size="13">code</text><text x="68" y="360" fill="#9aa4af" font-size="11.5">IQ1_S, everything else fixed. Grey % = expert cache hit rate. The ramp is worth 9% chat / 6% code — the single biggest knob on this card.</text></svg>
+<figcaption>IQ1_S, everything else fixed at pcie-frac 0.15, Q8 off, spec 3, 8K context. 3,800 slots leaves
+339 MiB free — the measured safe floor (330 MiB ran 10/10 clean; below ~512 MiB Strata warns that the driver
+starts demoting VRAM). 4,200 is identical to 3,800 because the engine clamps to what fits.</figcaption>
+</figure>
+
+<h2 id="vram">The 8 GB wall, tier by tier</h2>
+<figure>
+<svg viewBox="0 0 900 348" width="100%" role="img"  style="max-width:900px;height:auto;display:block;margin:0 auto"><text x="118" y="58" fill="#e6edf3" font-size="13" text-anchor="end">IQ1_S <tspan fill="#9aa4af">6.89 GiB</tspan></text><rect x="130" y="40" width="613.5" height="24" rx="3" fill="url(#vr)"><title>7853 MiB used, 339 MiB free</title></rect><text x="751.5" y="57" fill="#9aa4af" font-size="11.5">3800 slots · 94% hit</text><text x="118" y="104" fill="#e6edf3" font-size="13" text-anchor="end">IQ1_M <tspan fill="#9aa4af">7.89 GiB</tspan></text><rect x="130" y="86" width="606.0" height="24" rx="3" fill="url(#vr)"><title>7757 MiB used, 435 MiB free</title></rect><text x="744.0" y="103" fill="#9aa4af" font-size="11.5">3400 slots · 90% hit</text><text x="118" y="150" fill="#e6edf3" font-size="13" text-anchor="end">IQ2_XS <tspan fill="#9aa4af">9.48 GiB</tspan></text><rect x="130" y="132" width="606.3" height="24" rx="3" fill="url(#vr)"><title>7761 MiB used, 431 MiB free</title></rect><text x="744.3" y="149" fill="#9aa4af" font-size="11.5">2400 slots · 82% hit</text><text x="118" y="196" fill="#e6edf3" font-size="13" text-anchor="end">Q2_K_XL <tspan fill="#9aa4af">12.36 GiB</tspan></text><rect x="130" y="178" width="600.4" height="24" rx="3" fill="url(#vr)"><title>7685 MiB used, 507 MiB free</title></rect><text x="738.4" y="195" fill="#9aa4af" font-size="11.5">1800 slots · 75% hit</text><text x="118" y="242" fill="#e6edf3" font-size="13" text-anchor="end">IQ3_XXS <tspan fill="#9aa4af">13.2 GiB</tspan></text><rect x="130" y="224" width="614.0" height="24" rx="3" fill="url(#vr)"><title>7859 MiB used, 333 MiB free</title></rect><text x="752.0" y="241" fill="#9aa4af" font-size="11.5">1600 slots · 72% hit</text><text x="118" y="288" fill="#e6edf3" font-size="13" text-anchor="end">Q3_K_XL <tspan fill="#9aa4af">15.03 GiB</tspan></text><rect x="130" y="270" width="614.0" height="24" rx="3" fill="url(#vr)"><title>7859 MiB used, 333 MiB free</title></rect><text x="752.0" y="287" fill="#9aa4af" font-size="11.5">1600 slots · 65% hit</text><line x1="770.0" y1="28" x2="770.0" y2="320" stroke="#d29922" stroke-width="1.5" stroke-dasharray="4 4"/><text x="764.0" y="22" fill="#d29922" font-size="11.5" text-anchor="end">8 GiB wall</text><defs><linearGradient id="vr" x1="0" x2="1"><stop offset="0" stop-color="#58a6ff" stop-opacity=".75"/><stop offset="1" stop-color="#3fb950" stop-opacity=".85"/></linearGradient></defs><text x="130" y="340" fill="#9aa4af" font-size="11.5">VRAM used at load (weights + expert cache + KV). Every tuned arm lands 340-520 MiB from the wall.</text></svg>
+<figcaption>VRAM at load. The tuned arms all land within 340-520 MiB of the ceiling, which is the point:
+instead of guarding headroom, spend it on experts. Bigger quants buy cache slots with nothing — Q3_K_XL
+gets 1,600 slots and 65% hit where IQ1_S gets 3,800 and 93.5%.</figcaption>
+</figure>
+
+<h2 id="knobs">What does not pay</h2>
+<figure>
+<svg viewBox="0 0 900 334" width="100%" role="img"  style="max-width:900px;height:auto;display:block;margin:0 auto"><line x1="470" y1="34" x2="470" y2="300" stroke="#30363d"/><text x="462" y="24" fill="#9aa4af" font-size="11.5" text-anchor="end">baseline: chat 66.5 / code 75.5</text><text x="70" y="60" fill="#e6edf3" font-size="13">pcie-frac 0.05</text><rect x="460.5" y="46" width="9.5" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-1.5%</title></rect><text x="454.5" y="56" fill="#9aa4af" font-size="10.5" text-anchor="end">-1.5%</text><rect x="470.0" y="62" width="15.3" height="12" rx="2" fill="#d29922" opacity=".85"><title>+2.5%</title></rect><text x="491.3" y="72" fill="#9aa4af" font-size="10.5" text-anchor="start">+2.5%</text><text x="70" y="100" fill="#e6edf3" font-size="13">pcie-frac 0.30</text><rect x="452.3" y="86" width="17.7" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-2.9%</title></rect><text x="446.3" y="96" fill="#9aa4af" font-size="10.5" text-anchor="end">-2.9%</text><rect x="464.9" y="102" width="5.1" height="12" rx="2" fill="#d29922" opacity=".85"><title>-0.8%</title></rect><text x="458.9" y="112" fill="#9aa4af" font-size="10.5" text-anchor="end">-0.8%</text><text x="70" y="140" fill="#e6edf3" font-size="13">STRATA_Q8_SM60=1</text><rect x="454.7" y="126" width="15.3" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-2.5%</title></rect><text x="448.7" y="136" fill="#9aa4af" font-size="10.5" text-anchor="end">-2.5%</text><rect x="470.0" y="142" width="8.5" height="12" rx="2" fill="#d29922" opacity=".85"><title>+1.4%</title></rect><text x="484.5" y="152" fill="#9aa4af" font-size="10.5" text-anchor="start">+1.4%</text><text x="70" y="180" fill="#e6edf3" font-size="13">spec 2</text><rect x="428.1" y="166" width="41.9" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-6.8%</title></rect><text x="422.1" y="176" fill="#9aa4af" font-size="10.5" text-anchor="end">-6.8%</text><rect x="384.8" y="182" width="85.2" height="12" rx="2" fill="#d29922" opacity=".85"><title>-13.7%</title></rect><text x="378.8" y="192" fill="#9aa4af" font-size="10.5" text-anchor="end">-13.7%</text><text x="70" y="220" fill="#e6edf3" font-size="13">spec 4</text><rect x="410.7" y="206" width="59.3" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-9.6%</title></rect><text x="404.7" y="216" fill="#9aa4af" font-size="10.5" text-anchor="end">-9.6%</text><rect x="455.9" y="222" width="14.1" height="12" rx="2" fill="#d29922" opacity=".85"><title>-2.3%</title></rect><text x="449.9" y="232" fill="#9aa4af" font-size="10.5" text-anchor="end">-2.3%</text><text x="70" y="260" fill="#e6edf3" font-size="13">ctx 4096</text><rect x="460.7" y="246" width="9.3" height="12" rx="2" fill="#3fb950" opacity=".85"><title>-1.5%</title></rect><text x="454.7" y="256" fill="#9aa4af" font-size="10.5" text-anchor="end">-1.5%</text><rect x="470.0" y="262" width="14.3" height="12" rx="2" fill="#d29922" opacity=".85"><title>+2.3%</title></rect><text x="490.3" y="272" fill="#9aa4af" font-size="10.5" text-anchor="start">+2.3%</text><text x="70" y="324" fill="#9aa4af" font-size="11.5">Change vs the tuned baseline (cache 3400, pcie 0.05, Q8 off, spec 3, ctx 8192). Green = chat, amber = code.</text></svg>
+<figcaption>Every one of these was a real arm at cache 3,400, interleaved with the baseline, not a guess.</figcaption>
+</figure>
+
+<div class="cards">
+  <div class="card"><h4>Speculation depth</h4><p><code>--spec 3</code> wins. Spec 2 lifts draft acceptance
+    from 63.8% to 77.4% and still loses ~4 tok/s, because verification is what costs; spec 4 drops
+    acceptance to 52.1% and loses more.</p></div>
+  <div class="card"><h4>PCIe fraction</h4><p><code>--pcie-frac 0.05</code> beats 0.15 and 0.30 once
+    residency is above 90% — there is nothing left to spill, so the knob only perturbs scheduling.</p></div>
+  <div class="card"><h4>STRATA_Q8_SM60</h4><p>Keep it <strong>off</strong> on GP104. It costs 2% chat on
+    IQ1_S and is catastrophic on the bigger tiers: Q3_K_XL falls from 50.1/56.6 to <strong>38.9/39.6</strong>
+    as draft acceptance collapses 70.4% → 33.8%.</p></div>
+  <div class="card"><h4>Context</h4><p>At 8K the KV cache is not what limits the expert cache, so
+    <code>--max-context 4096</code> changes nothing (65.5/77.3). Going the other way costs real speed:
+    16K → 65.2/76.9, 32K → 65.2/75.5 with hit falling to 85.8%.</p></div>
+</div>
+
+<h2 id="prefill">Prefill, and what the second 8 GB buys</h2>
+<figure>
+<svg viewBox="0 0 900 380" width="100%" role="img"  style="max-width:900px;height:auto;display:block;margin:0 auto"><line x1="70" y1="316" x2="770" y2="316" stroke="#30363d" stroke-width="1"/><line x1="70" y1="28" x2="70" y2="316" stroke="#30363d" stroke-width="1"/><line x1="70.0" y1="316" x2="70.0" y2="321" stroke="#30363d"/><text x="70.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">0K</text><line x1="210.0" y1="316" x2="210.0" y2="321" stroke="#30363d"/><text x="210.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">20K</text><line x1="350.0" y1="316" x2="350.0" y2="321" stroke="#30363d"/><text x="350.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">40K</text><line x1="490.0" y1="316" x2="490.0" y2="321" stroke="#30363d"/><text x="490.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">60K</text><line x1="630.0" y1="316" x2="630.0" y2="321" stroke="#30363d"/><text x="630.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">80K</text><line x1="770.0" y1="316" x2="770.0" y2="321" stroke="#30363d"/><text x="770.0" y="336" fill="#9aa4af" font-size="12" text-anchor="middle">100K</text><line x1="65" y1="316.0" x2="70" y2="316.0" stroke="#30363d"/><line x1="70" y1="316.0" x2="770" y2="316.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="61" y="320.0" fill="#9aa4af" font-size="12" text-anchor="end">0</text><line x1="65" y1="245.8" x2="70" y2="245.8" stroke="#30363d"/><line x1="70" y1="245.8" x2="770" y2="245.8" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="61" y="249.8" fill="#9aa4af" font-size="12" text-anchor="end">200</text><line x1="65" y1="175.5" x2="70" y2="175.5" stroke="#30363d"/><line x1="70" y1="175.5" x2="770" y2="175.5" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="61" y="179.5" fill="#9aa4af" font-size="12" text-anchor="end">400</text><line x1="65" y1="105.3" x2="70" y2="105.3" stroke="#30363d"/><line x1="70" y1="105.3" x2="770" y2="105.3" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="61" y="109.3" fill="#9aa4af" font-size="12" text-anchor="end">600</text><line x1="65" y1="35.0" x2="70" y2="35.0" stroke="#30363d"/><line x1="70" y1="35.0" x2="770" y2="35.0" stroke="#30363d" stroke-dasharray="2 4" opacity=".45"/><text x="61" y="39.0" fill="#9aa4af" font-size="12" text-anchor="end">800</text><text x="420" y="356" fill="#9aa4af" font-size="12" text-anchor="middle">prompt length (tokens)</text><text transform="translate(18,172) rotate(-90)" fill="#9aa4af" font-size="12" text-anchor="middle">prefill tok/s</text><polyline points="120.8,174.1 171.3,173.8 272.3,176.9" fill="none" stroke="#3fb950" stroke-width="2.2"  stroke-linejoin="round" stroke-linecap="round"/><circle cx="120.8" cy="174.1" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 404 tok/s</title></circle><circle cx="171.3" cy="173.8" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 405 tok/s</title></circle><circle cx="272.3" cy="176.9" r="3.6" fill="#0d1117" stroke="#3fb950" stroke-width="2"><title>1070 396 tok/s</title></circle><polyline points="120.8,67.7 272.3,62.4 342.6,77.9 504.7,101.4" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-dasharray="6 5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="120.8" cy="67.7" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 707 tok/s</title></circle><circle cx="272.3" cy="62.4" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 722 tok/s</title></circle><circle cx="342.6" cy="77.9" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 678 tok/s</title></circle><circle cx="504.7" cy="101.4" r="3.6" fill="#0d1117" stroke="#58a6ff" stroke-width="2"><title>P100 611 tok/s</title></circle><line x1="76" y1="38" x2="102" y2="38" stroke="#3fb950" stroke-width="2.4" /><circle cx="89" cy="38" r="3.4" fill="#0d1117" stroke="#3fb950" stroke-width="2"/><text x="110" y="42" fill="#e6edf3" font-size="13">GTX 1070 8 GB (IQ1_S)</text><line x1="244" y1="38" x2="270" y2="38" stroke="#58a6ff" stroke-width="2.4" stroke-dasharray="6 5"/><circle cx="257" cy="38" r="3.4" fill="#0d1117" stroke="#58a6ff" stroke-width="2"/><text x="278" y="42" fill="#e6edf3" font-size="13">Tesla P100 16 GB (Q4_K_M)</text><text x="70" y="340" fill="#9aa4af" font-size="11.5">Prefill touches every expert, so it is the workload that punishes a small residency set: 404 vs 707 tok/s at 7K tokens. The 1070 cannot serve a 39K prompt at all.</text></svg>
+<figcaption>Same prompt, two cards, same day. Prefill touches every expert, so it is the workload that
+punishes a small residency set hardest — and it is where the 16 GB card is worth 1.75×, against 1.35× on
+decode.</figcaption>
+</figure>
+
+<p>Double the VRAM is worth <strong>+35% decode</strong> and <strong>+75% prefill</strong>, and it changes
+what you can run at all: 4-bit weights at 89% residency with 256K context on the P100, versus a 6.89 GiB
+expert set at 93.5% residency with 8-16K context on the 1070. For the money, though, the 1070 does 74% of the
+16 GB card's decode — that is the whole argument for this page.</p>
+
+<h2 id="config">Configuration</h2>
+<p>The winning config, in full. Engine is a <code>q4_lite</code> geometry build for <code>sm_61</code>; the
+geometry is compile-time, so a different model family means a different binary.</p>
+<pre><code>{
+ &quot;exe&quot;: &quot;/home/syndicatez790/Projects/Strata-build/q4lite-0.1.77-sm61/strata&quot;,
+ &quot;cwd&quot;: &quot;/home/syndicatez790/.local/share/strata-qwen&quot;,
+ &quot;model_name&quot;: &quot;Qwen4-35B-A3B-UD-IQ1_S (GTX 1070, 8 GB)&quot;,
+ &quot;tokenizer&quot;: &quot;/home/syndicatez790/.local/share/strata-qwen/pack-qwen4-iq1s/tokenizer&quot;,
+ &quot;model&quot;: &quot;/home/syndicatez790/Downloads/qwen4-sweep/UD-IQ1_S/trunk40.gguf&quot;,
+ &quot;backend&quot;: &quot;cuda&quot;,
+ &quot;log&quot;: &quot;/home/syndicatez790/.local/share/strata-qwen/engine-1070-iq1s.log&quot;,
+ &quot;drafting&quot;: &quot;mtp&quot;,
+ &quot;mtp&quot;: true,
+ &quot;host&quot;: &quot;127.0.0.1&quot;,
+ &quot;port&quot;: 8091,
+ &quot;reasoning_budget_tokens&quot;: 512,
+ &quot;gpu&quot;: [
+  0
+ ],
+ &quot;layer_split&quot;: &quot;auto&quot;,
+ &quot;parallel&quot;: 1,
+ &quot;open_browser&quot;: false,
+ &quot;env&quot;: {
+  &quot;CUDA_DEVICE_ORDER&quot;: &quot;PCI_BUS_ID&quot;,
+  &quot;STRATA_NO_ARENA_THP&quot;: &quot;1&quot;,
+  &quot;STRATA_Q8_SM60&quot;: &quot;0&quot;,
+  &quot;STRATA_MTP_STAGE0&quot;: &quot;1&quot;,
+  &quot;STRATA_MTP_Q8_SM60&quot;: &quot;1&quot;,
+  &quot;STRATA_SPLIT_MTP_BATCH&quot;: &quot;1&quot;,
+  &quot;CUDA_VISIBLE_DEVICES&quot;: &quot;0&quot;
+ },
+ &quot;args&quot;: [
+  &quot;--pack&quot;,
+  &quot;/home/syndicatez790/.local/share/strata-qwen/pack-qwen4-iq1s&quot;,
+  &quot;--native&quot;,
+  &quot;/home/syndicatez790/Downloads/qwen4-sweep/UD-IQ1_S/trunk40.gguf&quot;,
+  &quot;--native-dense-gguf&quot;,
+  &quot;/home/syndicatez790/Downloads/qwen4-sweep/UD-IQ1_S/trunk40.gguf&quot;,
+  &quot;--ple-gguf&quot;,
+  &quot;/home/syndicatez790/Downloads/qwen4-sweep/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf&quot;,
+  &quot;--expert-profile&quot;,
+  &quot;/home/syndicatez790/.local/share/strata-qwen/expert-profile-q4-35b.bin&quot;,
+  &quot;--expert-cache&quot;,
+  &quot;3800&quot;,
+  &quot;--max-context&quot;,
+  &quot;8192&quot;,
+  &quot;--kv&quot;,
+  &quot;int8&quot;,
+  &quot;--kv-resident&quot;,
+  &quot;0&quot;,
+  &quot;--ple-io&quot;,
+  &quot;mmap&quot;,
+  &quot;--pcie-frac&quot;,
+  &quot;0.05&quot;,
+  &quot;--conversation-cache-mib&quot;,
+  &quot;512&quot;,
+  &quot;--mtp&quot;,
+  &quot;/home/syndicatez790/.local/share/strata-qwen/mtp-qwen4-rt-20261207&quot;,
+  &quot;--spec&quot;,
+  &quot;3&quot;,
+  &quot;--vram-reserve-mib&quot;,
+  &quot;512&quot;,
+  &quot;--prefill&quot;,
+  &quot;1024&quot;
+ ]
+}</code></pre>
+
+<h3>Quality check, same config</h3>
+<ul>
+  <li><strong>Multi-step arithmetic</strong> (480 crates, ship 3/8, receive 150, ship 40%): answered
+      <strong>270</strong> with the steps shown. Correct.</li>
+  <li><strong>Code</strong> (<code>longest_palindromic_substring</code>): expand-around-centre, docstring,
+      example, runnable. Correct.</li>
+  <li><strong>Recall</strong> (three most regular-season wins in 2015-16 with totals): named the 73-9
+      Warriors, then said it was not confident on the other two rather than inventing them.</li>
+</ul>
+<p class="muted">That is an IQ1 quant behaving itself: the routed experts are ~2-bit, the dense trunk is
+untouched. It is a sanity check, not an eval — probe before trusting any low-bit quant with real work.</p>
+
+<h2 id="repro">Reproduce</h2>
+<pre><code># 1. shard 1 only — every 11.52 GB shard 2 in this family is the SAME LFS blob
+huggingface-cli download unsloth/Qwen4-35B-A3B-GGUF \
+  UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf --local-dir ~/Downloads/qwen4-sweep
+
+# 2. trunk view + pack  (v0.2.29 is required: it added low-bit expert types 16/17/19/22/29)
+python tools/qwen4_split_gguf.py --gguf UD-IQ1_S/*-00001-of-00002.gguf --out UD-IQ1_S/trunk40.gguf
+python tools/iq_pack.py --gguf UD-IQ1_S/trunk40.gguf --out ~/.local/share/strata-qwen/pack-qwen4-iq1s \
+  --experts-bin --compat-bf16
+
+# 3. serve + benchmark
+python -m serve.server --engine strata --config strata-qwen-1070-iq1s-fast.json \
+  --host 127.0.0.1 --port 8091 --offline --no-api-key
+python bench_strata_n.py iq1s 8
+
+# 4. the sweeps behind every chart
+python sweep_1070.py iq1s iq1m iq2xs_abl q2kx_abl iq3xxs q3kxl_abl
+python refine_1070.py iq1s 3800:0.05:0:3:8192 3700:0.05:0:3:16384
+</code></pre>
+
+<h2>Caveats</h2>
+<ul>
+  <li>One card, one box, one driver. Two cards' worth of results, but one silicon sample each.</li>
+  <li>IQ1 tiers are the <strong>base</strong> model (unsloth); the abliterated repo only ships IQ2_XS / IQ4_XS /
+      K-quants. Format effects dominate that weight difference here, but do not read a quality gap off this table.</li>
+  <li>The CPU is at 4.6 GHz all-core / <code>performance</code>. A 4.4 → 4.6 A/B on this workload is
+      +1.6% chat / +2.4% code, 4/4 pairs positive — small, because the card is residency-bound, not host-bound.
+      Earlier +45% claims were the governor (<code>schedutil</code> parking cores), not the clock.</li>
+  <li>339 MiB free is the floor measured on <em>this</em> card. If your 1070 has a bigger desktop or a second
+      monitor, use 3,400 slots (-1.5%) and keep ~550 MiB free.</li>
+</ul>
+
+<footer>
+  Full write-ups: <a href="https://github.com/blackttc55/qwen4-35b-on-a-gtx-1070/blob/main/RESULTS-1070-QUANT-SWEEP-2026-12-09.md">quant sweep</a>
+  · <a href="https://github.com/blackttc55/qwen4-35b-on-a-gtx-1070/blob/main/COMPARISON-1070-vs-P100-2026-12-09.md">1070 vs P100</a>
+  · <a href="https://github.com/blackttc55/qwen4-35b-on-a-gtx-1070">source, configs, raw arm data</a>
+  · <a href="https://blackttc55.github.io/qwen4-35b-a3b-on-a-tesla-p100/">the Tesla P100 page</a><br>
+  Charts are inline SVG generated by <code>make_page.py</code> from the raw arm logs — no JavaScript, no CDN.
+</footer>
+</div>
+</body>
+</html>
