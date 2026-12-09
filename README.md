@@ -12,6 +12,7 @@ with a 2018 HEDT CPU feeding it out of DDR4-2400.
 |---|---:|---:|
 | **GTX 1070 8 GB, llama.cpp (this report)** | **33.6 tok/s** | **38.7 tok/s** |
 | **GTX 1070 8 GB, Strata** | **50.9 tok/s** | **56.4 tok/s** |
+| **GTX 1070 8 GB, Strata + UD-IQ1_S** (2026-12-09) | **67.3 tok/s** | **76.0 tok/s** |
 | same, long-form 800-token reply | 32.5 tok/s | — |
 | same config, stock memory clocks | 31.4 | 32.9 |
 | the 1660 Super gist, same model, our box | 31.7 | 34.4 |
@@ -19,6 +20,15 @@ with a 2018 HEDT CPU feeding it out of DDR4-2400.
 
 5-run warm averages, temperature 0, 256 generated tokens, fresh server per configuration.
 Run-to-run spread is ±2–3 tok/s; treat differences under 3 as noise.
+
+**Update 2026-12-09 — the 1070 is expert-residency-bound, not kernel-bound.** A seven-tier sweep
+(IQ1_S, IQ1_M, IQ2_XS, Q2_K_XL, IQ3_XXS, Q3_K_XL, Q4_K_M) puts **UD-IQ1_S at 67.3 chat / 76.0 code**,
++13%/+17% over the IQ2_XS number above: 6.89 GiB of experts means **93.5% of them fit in 8 GB of VRAM**
+at a 3800-slot cache, so barely anything goes over PCIe or to the host. The 4-bit and Q3 tiers cannot
+get past ~half-resident. Full table, cache ramp, knob tests (spec depth, `--pcie-frac`, `STRATA_Q8_SM60`)
+and the CPU-clock A/B are in **[RESULTS-1070-QUANT-SWEEP-2026-12-09.md](RESULTS-1070-QUANT-SWEEP-2026-12-09.md)**.
+Note the engine requirement: `v0.2.29` / `strata 0.1.77` added the low-bit expert types (16/17/19/22/29)
+— before that IQ1_S refused to load, which is why 2-bit looked dead on Pascal.
 
 ---
 
