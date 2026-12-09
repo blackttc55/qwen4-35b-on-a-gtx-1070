@@ -661,6 +661,10 @@ def build():
     <div class="card"><h4>📐 Context</h4><p>At 8K the KV cache is not what limits the expert cache, so
       <code>--max-context 4096</code> changes nothing. Going up costs real speed: 16K → 65.2/76.9,
       32K → 65.2/75.5 with hit falling to 85.8%.</p></div>
+    <div class="card"><h4>🧠 Memory clock (+500)</h4><p>The one knob outside Strata that now pays:
+      <strong>+2.3% code</strong> (76.9 → 78.7 tok/s, paired +1.9 / +1.6) with chat flat, memory clock
+      verified 3802 → 4050 MHz. It was <em>noise</em> back when only ~50% of experts were resident —
+      at 93.5% resident the expert stream comes from VRAM, so VRAM bandwidth finally matters.</p></div>
   </div>
 </section>
 
