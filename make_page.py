@@ -80,7 +80,7 @@ def axis(x0, y0, x1, y1, xt, yt, xlab, ylab):
                  f'stroke-dasharray="2 4" opacity=".45"/>')
         o.append(f'<text x="{x0-9}" y="{py+4:.1f}" fill="{C["dim"]}" font-size="12" '
                  f'text-anchor="end">{esc(v)}</text>')
-    o.append(f'<text x="{(x0+x1)/2:.0f}" y="{y1+40}" fill="{C["dim"]}" font-size="12" '
+    o.append(f'<text x="{(x0+x1)/2:.0f}" y="{y1+74}" fill="{C["dim"]}" font-size="12" '
              f'text-anchor="middle">{esc(xlab)}</text>')
     o.append(f'<text transform="translate({x0-52},{(y0+y1)/2:.0f}) rotate(-90)" fill="{C["dim"]}" '
              f'font-size="12" text-anchor="middle">{esc(ylab)}</text>')
@@ -120,62 +120,54 @@ def legend(items, x, y):
 
 # ------------------------------------------------------- chart 1: size -> speed
 def chart_ladder():
-    W, H = 900, 430
-    x0, y0, x1, y1 = 68, 30, W - 150, H - 64
-    xs = sorted(EXPERT_GIB.values())
+    W, H = 900, 480
+    x0, y0, x1, y1 = 84, 34, W - 150, H - 150
     sx = linear(6.0, 19.6, x0, x1)
     sy = linear(0, 112, y1, y0)
     xt = [(f"{v:g} GiB", sx(v)) for v in (8, 10, 12, 14, 16, 18)]
     yt = [(v, sy(v)) for v in (0, 20, 40, 60, 80, 100)]
     o = [svg_open(W, H), axis(x0, y0, x1, y1, xt, yt, "expert set size (GiB of routed experts)",
                               "decode tok/s (256 tok, T=0)")]
-    t1070 = [(EXPERT_GIB[k], b1070[k]["chat"], k) for k in EXPERT_GIB if k in b1070]
-    t1070.sort()
+    t1070 = sorted((EXPERT_GIB[k], b1070[k]["chat"], k) for k in EXPERT_GIB if k in b1070)
     c1070 = [(x, b1070[k]["code"]) for x, _, k in t1070]
-    p = [(EXPERT_GIB[k], bp100[k]["chat"]) for k in EXPERT_GIB if k in bp100]
-    p.sort()
+    p = sorted((EXPERT_GIB[k], bp100[k]["chat"]) for k in EXPERT_GIB if k in bp100)
     pc = sorted((EXPERT_GIB[k], bp100[k]["code"]) for k in EXPERT_GIB if k in bp100)
-    o.append(series(p, sx, sy, C["acc2"], dash="6 5", w=2.0, label=lambda a, b: f"P100 {b:.1f}"))
-    o.append(series(pc, sx, sy, C["purple"], dash="6 5", w=2.0, label=lambda a, b: f"P100 {b:.1f}"))
+    o.append(series(p, sx, sy, C["acc2"], dash="7 6", w=1.9, label=lambda a, b: f"P100 {b:.1f}"))
+    o.append(series(pc, sx, sy, C["purple"], dash="7 6", w=1.9, label=lambda a, b: f"P100 {b:.1f}"))
     o.append(series([(x, y) for x, y, _ in t1070], sx, sy, C["acc"],
                     label=lambda a, b: f"1070 {b:.1f}"))
     o.append(series(c1070, sx, sy, C["amber"], label=lambda a, b: f"1070 {b:.1f}"))
-    for x, y, k in t1070:
-        above = 26 if k not in ("iq1s", "iq1m") else 30
-        o.append(f'<text x="{sx(x):.1f}" y="{sy(y)-above:.0f}" fill="{C["dim"]}" font-size="11" '
+    # tier labels go in two fixed rows under the plot so adjacent tiers cannot collide
+    for i, (x, chat, k) in enumerate(t1070):
+        row_y = y1 + 40 + (0 if i % 2 == 0 else 17)
+        o.append(f'<line x1="{sx(x):.1f}" y1="{sy(b1070[k]["code"])+5:.0f}" x2="{sx(x):.1f}" '
+                 f'y2="{row_y-11:.0f}" stroke="{C["line"]}" stroke-width="1" stroke-dasharray="2 3"/>')
+        o.append(f'<text x="{sx(x):.1f}" y="{row_y:.0f}" fill="{C["dim"]}" font-size="10.5" '
                  f'text-anchor="middle">{esc(LABEL[k])}</text>')
-    o.append(f'<text x="{sx(18.77):.0f}" y="{sy(48.6)-26:.0f}" fill="{C["dim"]}" font-size="11" '
-             f'text-anchor="middle">Q4_K_M</text>')
     o.append(legend([(C["acc"], "1070 8 GB — chat", ""), (C["amber"], "1070 — code", ""),
-                     (C["acc2"], "P100 16 GB — chat", "6 5"), (C["purple"], "P100 — code", "6 5")],
+                     (C["acc2"], "P100 16 GB — chat", "7 6"), (C["purple"], "P100 — code", "7 6")],
                     x0 + 6, y0 + 12))
-    o.append(f'<text x="{x0}" y="{H-12}" fill="{C["dim"]}" font-size="11.5">'
-             f'Smaller expert set → more of it fits in 8 GB → faster. On 16 GB the curve is flat: everything fits.</text>')
     o.append("</svg>")
     return "".join(o)
 
 
 # ------------------------------------------------------- chart 2: cache ramp
 def chart_ramp():
-    W, H = 900, 400
-    x0, y0, x1, y1 = 68, 28, W - 130, H - 64
+    W, H = 900, 420
+    x0, y0, x1, y1 = 68, 40, W - 150, H - 84
     caches = [r["cache"] for r in ramp]
-    sx = linear(min(caches) - 100, max(caches) + 100, x0, x1)
-    sy = linear(40, 80, y1, y0)
-    xt = [(f"{c}", sx(c)) for c in (1600, 2200, 2800, 3400, 3800, 4200) if c <= max(caches)]
-    yt = [(v, sy(v)) for v in (40, 50, 60, 70, 80)]
+    sx = linear(min(caches) - 250, max(caches) + 250, x0, x1)
+    sy = linear(55, 80, y1, y0)
+    xt = [(f"{c}", sx(c)) for c in caches]
+    yt = [(v, sy(v)) for v in (55, 60, 65, 70, 75, 80)]
     o = [svg_open(W, H), axis(x0, y0, x1, y1, xt, yt, "expert cache slots (of 10,240)",
                               "decode tok/s")]
     o.append(series([(r["cache"], r["chat"]) for r in ramp], sx, sy, C["acc"]))
     o.append(series([(r["cache"], r["code"]) for r in ramp], sx, sy, C["amber"]))
     for r in ramp:
-        o.append(f'<text x="{sx(r["cache"]):.1f}" y="{sy(r["chat"])+18:.0f}" fill="{C["dim"]}" '
+        o.append(f'<text x="{sx(r["cache"]):.1f}" y="{sy(r["chat"])+20:.0f}" fill="{C["dim"]}" '
                  f'font-size="10.5" text-anchor="middle">{r["hit"]:.0f}%</text>')
-    o.append(legend([(C["acc"], "chat", ""), (C["amber"], "code", "")], x0 + 6, y0 + 10))
-    o.append(f'<text x="{x0}" y="{H-40}" fill="{C["dim"]}" font-size="11.5">'
-             f'IQ1_S, everything else fixed. Grey % = expert cache hit rate. The ramp is worth '
-             f'{100*(ramp[-1]["chat"]/ramp[0]["chat"]-1):.0f}% chat / '
-             f'{100*(ramp[-1]["code"]/ramp[0]["code"]-1):.0f}% code — the single biggest knob on this card.</text>')
+    o.append(legend([(C["acc"], "chat", ""), (C["amber"], "code", "")], x0 + 6, y0 - 12))
     o.append("</svg>")
     return "".join(o)
 
@@ -185,31 +177,31 @@ def chart_vram():
     tiers = [k for k in ("iq1s", "iq1m", "iq2xs_abl", "q2kx_abl", "iq3xxs", "q3kxl_abl")
              if k in b1070 and b1070[k].get("free_at_load")]
     W = 900
-    rowh = 46
-    H = 46 + rowh * len(tiers) + 26
-    x0, x1 = 130, W - 130
+    rowh = 48
+    H = 78 + rowh * len(tiers) + 18
+    x0, x1 = 150, W - 40
     sx = linear(0, 8192, x0, x1)
     o = [svg_open(W, H)]
+    o.append(f'<defs><linearGradient id="vr" x1="0" x2="1"><stop offset="0" stop-color="{C["acc2"]}" '
+             f'stop-opacity=".55"/><stop offset="1" stop-color="{C["acc"]}" stop-opacity=".9"/>'
+             f'</linearGradient></defs>')
     for i, k in enumerate(tiers):
         r = b1070[k]
         used = 8192 - r["free_at_load"]
-        y = 40 + i * rowh
-        o.append(f'<text x="{x0-12}" y="{y+18}" fill="{C["fg"]}" font-size="13" text-anchor="end">'
+        y = 56 + i * rowh
+        o.append(f'<text x="{x0-14}" y="{y+18}" fill="{C["fg"]}" font-size="13" text-anchor="end">'
                  f'{esc(LABEL[k])} <tspan fill="{C["dim"]}">{EXPERT_GIB[k]:g} GiB</tspan></text>')
-        o.append(f'<rect x="{x0}" y="{y}" width="{sx(used)-x0:.1f}" height="24" rx="3" '
+        o.append(f'<rect x="{x0}" y="{y}" width="{sx(used)-x0:.1f}" height="26" rx="3" '
                  f'fill="url(#vr)"><title>{used} MiB used, {r["free_at_load"]} MiB free</title></rect>')
-        o.append(f'<text x="{sx(used)+8:.1f}" y="{y+17}" fill="{C["dim"]}" font-size="11.5">'
-                 f'{r["cache"]} slots · {r["hit"]:.0f}% hit</text>')
-    yb = 40 + len(tiers) * rowh
-    o.append(f'<line x1="{sx(8192):.1f}" y1="28" x2="{sx(8192):.1f}" y2="{yb+4}" stroke="{C["amber"]}" '
-             f'stroke-width="1.5" stroke-dasharray="4 4"/>')
-    o.append(f'<text x="{sx(8192)-6:.1f}" y="22" fill="{C["amber"]}" font-size="11.5" '
+        o.append(f'<text x="{sx(used)-10:.1f}" y="{y+18}" fill="#0b0f14" font-size="11.5" '
+                 f'font-weight="600" text-anchor="end">{r["cache"]} slots · {r["hit"]:.0f}% hit</text>')
+    yb = 56 + len(tiers) * rowh
+    o.append(f'<line x1="{sx(8192):.1f}" y1="40" x2="{sx(8192):.1f}" y2="{yb-14}" '
+             f'stroke="{C["amber"]}" stroke-width="1.5" stroke-dasharray="4 4"/>')
+    o.append(f'<text x="{sx(8192)-6:.1f}" y="30" fill="{C["amber"]}" font-size="11.5" '
              f'text-anchor="end">8 GiB wall</text>')
-    o.append(f'<defs><linearGradient id="vr" x1="0" x2="1"><stop offset="0" stop-color="{C["acc2"]}" '
-             f'stop-opacity=".75"/><stop offset="1" stop-color="{C["acc"]}" stop-opacity=".85"/>'
-             f'</linearGradient></defs>')
-    o.append(f'<text x="{x0}" y="{H-8}" fill="{C["dim"]}" font-size="11.5">'
-             f'VRAM used at load (weights + expert cache + KV). Every tuned arm lands 340-520 MiB from the wall.</text>')
+    o.append(f'<text x="{x0}" y="{H-4}" fill="{C["dim"]}" font-size="11.5">'
+             f'VRAM used at load — weights, expert cache and KV.</text>')
     o.append("</svg>")
     return "".join(o)
 
@@ -217,25 +209,33 @@ def chart_vram():
 # --------------------------------------------------------------- chart 4: prefill
 def chart_prefill():
     p1070 = sorted((r["tokens"], r["tok_s"]) for r in prefill if r["card"].startswith("1070"))
-    pp100 = sorted((r["tokens"], r["tok_s"]) for r in prefill if r["card"] == "P100-Q4KM")
-    W, H = 900, 380
-    x0, y0, x1, y1 = 70, 28, W - 130, H - 64
+    pp100 = sorted((r["tokens"], r["tok_s"]) for r in prefill if r["card"] in ("P100-Q4KM", "P100-IQ1S"))
+    seen, ded = set(), []
+    for t, v in pp100:
+        if t not in seen:
+            seen.add(t)
+            ded.append((t, v))
+    pp100 = ded
+    W, H = 900, 400
+    x0, y0, x1, y1 = 70, 34, W - 150, H - 84
     sx = lambda t: linear(0, 100000, x0, x1)(t)
     sy = linear(0, 820, y1, y0)
     xt = [(f"{v//1000}K", sx(v)) for v in (0, 20000, 40000, 60000, 80000, 100000)]
     yt = [(v, sy(v)) for v in (0, 200, 400, 600, 800)]
-    o = [svg_open(W, H), axis(x0, y0, x1, y1, xt, yt, "prompt length (tokens)",
-                              "prefill tok/s")]
+    o = [svg_open(W, H), axis(x0, y0, x1, y1, xt, yt, "prompt length (tokens)", "prefill tok/s")]
     if p1070:
         o.append(series(p1070, sx, sy, C["acc"], label=lambda a, b: f"1070 {b:.0f} tok/s"))
     if pp100:
-        o.append(series(pp100, sx, sy, C["acc2"], dash="6 5", label=lambda a, b: f"P100 {b:.0f} tok/s"))
+        o.append(series(pp100, sx, sy, C["acc2"], dash="7 6",
+                        label=lambda a, b: f"P100 {b:.0f} tok/s"))
+    for t, v in p1070:
+        o.append(f'<text x="{sx(t):.0f}" y="{sy(v)+20:.0f}" fill="{C["dim"]}" font-size="10.5" '
+                 f'text-anchor="middle">{v:.0f}</text>')
+    for t, v in pp100:
+        o.append(f'<text x="{sx(t):.0f}" y="{sy(v)-10:.0f}" fill="{C["dim"]}" font-size="10.5" '
+                 f'text-anchor="middle">{v:.0f}</text>')
     o.append(legend([(C["acc"], "GTX 1070 8 GB (IQ1_S)", ""),
-                     (C["acc2"], "Tesla P100 16 GB (Q4_K_M)", "6 5")], x0 + 6, y0 + 10))
-    o.append(f'<text x="{x0}" y="{H-40}" fill="{C["dim"]}" font-size="11.5">'
-             f'Prefill touches every expert, so it is the workload that punishes a small residency set: '
-             f'{p1070[0][1] if p1070 else 0:.0f} vs {pp100[0][1] if pp100 else 0:.0f} tok/s at 7K tokens. '
-             f'The 1070 cannot serve a 39K prompt at all.</text>')
+                     (C["acc2"], "Tesla P100 16 GB (Q4_K_M)", "7 6")], x0 + 6, y0 + 8))
     o.append("</svg>")
     return "".join(o)
 
@@ -249,36 +249,35 @@ def chart_knobs():
     for name, lab in (("pcie-frac 0.05", "iq1s-c3400-p0.05-q0"),
                       ("pcie-frac 0.30", "iq1s-c3400-p0.3-q0"),
                       ("STRATA_Q8_SM60=1", "iq1s-c3400-p0.15-q1"),
-                      ("spec 2", "iq1s-ref-c3400-p0.05-q0-s2-x8192"),
-                      ("spec 4", "iq1s-ref-c3400-p0.05-q0-s4-x8192"),
+                      ("spec 2 (accept 77%)", "iq1s-ref-c3400-p0.05-q0-s2-x8192"),
+                      ("spec 4 (accept 52%)", "iq1s-ref-c3400-p0.05-q0-s4-x8192"),
                       ("ctx 4096", "iq1s-ref-c3400-p0.05-q0-s3-x4096")):
         r = arms.get(lab)
         if r:
             rows.append((name, r["chat"], r["code"]))
     W = 900
-    rowh = 40
-    H = 74 + rowh * len(rows) + 20
-    xmid = 470
-    sx = lambda pct: xmid + pct * 6.2
+    rowh = 52
+    H = 66 + rowh * len(rows) + 22
+    xmid = 560
+    PX = 12.0
+    sx = lambda pct: xmid + pct * PX
     o = [svg_open(W, H)]
-    o.append(f'<line x1="{xmid}" y1="34" x2="{xmid}" y2="{H-34}" stroke="{C["line"]}"/>')
-    o.append(f'<text x="{xmid-8}" y="24" fill="{C["dim"]}" font-size="11.5" text-anchor="end">'
-             f'baseline: chat {base_c:.1f} / code {base_k:.1f}</text>')
+    o.append(f'<line x1="{xmid}" y1="34" x2="{xmid}" y2="{H-30}" stroke="{C["line"]}"/>')
+    o.append(f'<text x="{xmid-6}" y="24" fill="{C["dim"]}" font-size="11.5" text-anchor="end">'
+             f'baseline: chat {base_c:.1f} / code {base_k:.1f} tok/s</text>')
     for i, (name, chat, code) in enumerate(rows):
-        y = 46 + i * rowh
-        o.append(f'<text x="70" y="{y+14}" fill="{C["fg"]}" font-size="13">{esc(name)}</text>')
+        y = 44 + i * rowh
+        o.append(f'<text x="70" y="{y+20}" fill="{C["fg"]}" font-size="13">{esc(name)}</text>')
         for j, (val, basev, col) in enumerate(((chat, base_c, C["acc"]), (code, base_k, C["amber"]))):
             pct = 100 * (val / basev - 1)
-            yy = y + j * 16
-            w = abs(sx(pct) - xmid)
+            yy = y + j * 20
+            w = max(abs(pct) * PX, 2.0)
             x = xmid if pct >= 0 else xmid - w
-            o.append(f'<rect x="{x:.1f}" y="{yy}" width="{max(w,1):.1f}" height="12" rx="2" '
-                     f'fill="{col}" opacity=".85"><title>{pct:+.1f}%</title></rect>')
-            o.append(f'<text x="{(sx(pct) + (6 if pct >= 0 else -6)):.1f}" y="{yy+10}" fill="{C["dim"]}" '
-                     f'font-size="10.5" text-anchor="{"start" if pct >= 0 else "end"}">{pct:+.1f}%</text>')
-    o.append(f'<text x="70" y="{H-10}" fill="{C["dim"]}" font-size="11.5">'
-             f'Change vs the tuned baseline (cache 3400, pcie 0.05, Q8 off, spec 3, ctx 8192). '
-             f'Green = chat, amber = code.</text>')
+            o.append(f'<rect x="{x:.1f}" y="{yy}" width="{w:.1f}" height="14" rx="2" '
+                     f'fill="{col}" opacity=".9"><title>{pct:+.1f}%</title></rect>')
+            tx = (xmid + w + 7) if pct >= 0 else (xmid - w - 7)
+            o.append(f'<text x="{tx:.1f}" y="{yy+11}" fill="{C["dim"]}" font-size="11" '
+                     f'text-anchor="{"start" if pct >= 0 else "end"}">{pct:+.1f}%</text>')
     o.append("</svg>")
     return "".join(o)
 
