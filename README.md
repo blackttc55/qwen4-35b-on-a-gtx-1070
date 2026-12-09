@@ -27,6 +27,12 @@ Run-to-run spread is ±2–3 tok/s; treat differences under 3 as noise.
 at a 3800-slot cache, so barely anything goes over PCIe or to the host. The 4-bit and Q3 tiers cannot
 get past ~half-resident. Full table, cache ramp, knob tests (spec depth, `--pcie-frac`, `STRATA_Q8_SM60`)
 and the CPU-clock A/B are in **[RESULTS-1070-QUANT-SWEEP-2026-12-09.md](RESULTS-1070-QUANT-SWEEP-2026-12-09.md)**.
+
+**Card comparison:** [COMPARISON-1070-vs-P100-2026-12-09.md](COMPARISON-1070-vs-P100-2026-12-09.md) —
+the same eight quant tiers on a 16 GB Tesla P100, each card tuned to its own ceiling: **1070 = 67.3/76.0
+tok/s on IQ1_S (93.5% of 6.89 GiB of experts resident)**, **P100 = 91.3/102.9 on Q4_K_M (89% of 18.77 GiB
+resident, 256K context)**. Double the VRAM is worth **+35% decode and +75% prefill**, and it changes which
+quant you can run at all.
 Note the engine requirement: `v0.2.29` / `strata 0.1.77` added the low-bit expert types (16/17/19/22/29)
 — before that IQ1_S refused to load, which is why 2-bit looked dead on Pascal.
 
