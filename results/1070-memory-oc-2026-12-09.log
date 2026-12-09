@@ -1,0 +1,80 @@
+2026-12-09T09:45:53-05:00 === ab-mem-1070 start (reps=8) ===
+2026-12-09T09:45:53-05:00 stopping strata-qwen.service (P100) so it cannot contend
+2026-12-09T09:45:59-05:00 starting 1070 engine (IQ1_S, cache 3800, pcie 0.05, Q8 off, spec 3)
+2026-12-09T09:46:05-05:00 loaded: 3802, 29, 42.77
+2026-12-09T09:46:05-05:00 warmup (10 reps, discarded)
+2026-12-09T09:46:06-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 28, 43.88
+  abmem-warmup | chat: 61.1 66.6 67.3 63.0 62.4 63.5 66.0 65.1 70.7 63.3 | warm avg 65.3 | acc 61.9%
+  abmem-warmup | code: 74.1 78.3 78.2 78.3 78.1 78.3 78.1 78.0 78.1 78.1 | warm avg 78.2 | acc 83.9%
+  abmem-warmup | WARM MEAN chat 65.32 code 78.17
+2026-12-09T09:47:22-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 48, 45.11
+2026-12-09T09:47:22-05:00 --- arm abmem-stock-a (offset 0)  mem/temp/pw: 3802, 48, 45.12
+  abmem-stock-a | chat: 65.7 65.0 66.2 66.1 69.0 63.1 65.0 66.7 | warm avg 65.9 | acc 63.9%
+  abmem-stock-a | code: 72.3 73.6 75.3 74.7 77.7 77.8 76.0 74.4 | warm avg 75.6 | acc 80.4%
+  abmem-stock-a | WARM MEAN chat 65.87 code 75.64
+2026-12-09T09:48:22-05:00 --- arm abmem-stock-a end  mem/temp/pw: 3802, 59, 63.24
+2026-12-09T09:48:31-05:00   offset now: 0  (asked 500)  mem/temp/pw: 3802, 52, 35.96
+2026-12-09T09:48:31-05:00 --- arm abmem-oc500-a (offset 500)  mem/temp/pw: 3802, 52, 35.86
+  abmem-oc500-a | chat: 65.0 63.5 69.0 64.1 66.1 62.3 65.7 66.9 | warm avg 65.4 | acc 62.8%
+  abmem-oc500-a | code: 75.3 75.7 76.7 77.6 73.6 76.6 75.8 76.8 | warm avg 76.1 | acc 82.1%
+  abmem-oc500-a | WARM MEAN chat 65.37 code 76.11
+2026-12-09T09:49:31-05:00 --- arm abmem-oc500-a end  mem/temp/pw: 3802, 61, 62.70
+2026-12-09T09:49:40-05:00   offset now: 0  (asked 500)  mem/temp/pw: 3802, 55, 36.30
+2026-12-09T09:49:40-05:00 --- arm abmem-oc500-b (offset 500)  mem/temp/pw: 3802, 55, 36.30
+  abmem-oc500-b | chat: 65.5 65.4 66.2 64.4 69.7 64.8 65.3 67.6 | warm avg 66.2 | acc 65.1%
+  abmem-oc500-b | code: 72.8 76.7 74.2 75.9 77.5 77.5 73.5 75.0 | warm avg 75.8 | acc 81.1%
+  abmem-oc500-b | WARM MEAN chat 66.20 code 75.76
+2026-12-09T09:50:40-05:00 --- arm abmem-oc500-b end  mem/temp/pw: 3802, 62, 68.09
+2026-12-09T09:50:49-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 56, 36.63
+2026-12-09T09:50:49-05:00 --- arm abmem-stock-b (offset 0)  mem/temp/pw: 3802, 56, 36.63
+  abmem-stock-b | chat: 66.6 65.5 64.6 62.8 63.6 65.8 66.2 62.2 | warm avg 64.4 | acc 62.2%
+  abmem-stock-b | code: 75.5 76.6 76.5 75.8 76.8 77.6 76.9 75.1 | warm avg 76.5 | acc 82.6%
+  abmem-stock-b | WARM MEAN chat 64.39 code 76.47
+2026-12-09T09:51:49-05:00 --- arm abmem-stock-b end  mem/temp/pw: 3802, 64, 64.93
+2026-12-09T09:51:57-05:00 teardown: resetting offset to 0
+2026-12-09T09:51:59-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 57, 36.78
+ 1377852026-12-09T09:51:59-05:00 Xid check: 0 Xid lines in the last 2h
+2026-12-09T09:51:59-05:00 restarting strata-qwen.service (P100)
+2026-12-09T09:51:59-05:00 === ab-mem-1070 done ===
+2026-12-09T09:53:00-05:00 === ab-mem-1070 start (reps=8) ===
+2026-12-09T09:53:00-05:00 stopping strata-qwen.service (P100) so it cannot contend
+2026-12-09T09:53:06-05:00 starting 1070 engine (IQ1_S, cache 3800, pcie 0.05, Q8 off, spec 3)
+2026-12-09T09:53:12-05:00 loaded: 4050, 43, 41.71
+2026-12-09T09:53:12-05:00 warmup (10 reps, discarded)
+2026-12-09T09:53:13-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 43, 40.70
+  abmem-warmup | chat: 63.8 69.0 68.1 67.1 63.2 70.5 64.2 64.9 67.0 65.6 | warm avg 66.6 | acc 64.0%
+  abmem-warmup | code: 75.5 77.4 78.3 77.4 78.3 77.4 78.2 77.3 78.1 74.9 | warm avg 77.5 | acc 83.0%
+  abmem-warmup | WARM MEAN chat 66.62 code 77.48
+2026-12-09T09:54:28-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 56, 45.94
+2026-12-09T09:54:28-05:00 --- arm abmem-stock-a (offset 0)  mem/temp/pw: 3802, 56, 45.94
+  abmem-stock-a | chat: 65.1 63.6 64.2 70.6 64.4 66.1 71.7 67.6 | warm avg 66.9 | acc 65.0%
+  abmem-stock-a | code: 74.1 78.1 75.4 77.1 75.3 78.0 74.8 77.9 | warm avg 76.7 | acc 81.8%
+  abmem-stock-a | WARM MEAN chat 66.89 code 76.66
+2026-12-09T09:55:27-05:00 --- arm abmem-stock-a end  mem clk samples:      30 3802 
+2026-12-09T09:55:27-05:00 --- arm abmem-stock-a end  mem/temp/pw: 3802, 62, 62.06
+2026-12-09T09:55:37-05:00   offset now: 500  (asked 500)  mem/temp/pw: 4050, 56, 37.46
+2026-12-09T09:55:37-05:00 --- arm abmem-oc500-a (offset 500)  mem/temp/pw: 4050, 56, 37.29
+  abmem-oc500-a | chat: 65.9 66.4 72.6 68.4 67.8 66.8 63.5 66.6 | warm avg 67.4 | acc 63.5%
+  abmem-oc500-a | code: 77.3 78.8 79.6 77.2 77.7 79.6 79.5 77.6 | warm avg 78.6 | acc 82.6%
+  abmem-oc500-a | WARM MEAN chat 67.44 code 78.57
+2026-12-09T09:56:35-05:00 --- arm abmem-oc500-a end  mem clk samples:      29 4050 
+2026-12-09T09:56:35-05:00 --- arm abmem-oc500-a end  mem/temp/pw: 4050, 64, 60.61
+2026-12-09T09:56:44-05:00   offset now: 500  (asked 500)  mem/temp/pw: 4050, 57, 37.65
+2026-12-09T09:56:44-05:00 --- arm abmem-oc500-b (offset 500)  mem/temp/pw: 4050, 57, 37.65
+  abmem-oc500-b | chat: 68.4 67.8 68.1 67.4 62.1 65.9 64.6 67.4 | warm avg 66.2 | acc 62.1%
+  abmem-oc500-b | code: 78.3 78.5 76.0 79.5 79.3 79.2 78.6 80.0 | warm avg 78.7 | acc 83.5%
+  abmem-oc500-b | WARM MEAN chat 66.19 code 78.73
+2026-12-09T09:57:43-05:00 --- arm abmem-oc500-b end  mem clk samples:      29 4050 
+2026-12-09T09:57:43-05:00 --- arm abmem-oc500-b end  mem/temp/pw: 4050, 66, 62.15
+2026-12-09T09:57:52-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 59, 36.98
+2026-12-09T09:57:52-05:00 --- arm abmem-stock-b (offset 0)  mem/temp/pw: 3802, 59, 36.98
+  abmem-stock-b | chat: 63.8 67.1 68.8 63.6 64.7 66.2 65.1 67.7 | warm avg 66.2 | acc 64.1%
+  abmem-stock-b | code: 75.3 76.9 76.8 77.7 76.9 76.0 78.3 76.9 | warm avg 77.1 | acc 83.2%
+  abmem-stock-b | WARM MEAN chat 66.17 code 77.07
+2026-12-09T09:58:51-05:00 --- arm abmem-stock-b end  mem clk samples:      30 3802 
+2026-12-09T09:58:51-05:00 --- arm abmem-stock-b end  mem/temp/pw: 3802, 67, 63.16
+2026-12-09T09:58:59-05:00 teardown: resetting offset to 0
+2026-12-09T09:59:01-05:00   offset now: 0  (asked 0)  mem/temp/pw: 3802, 60, 37.46
+ 1434222026-12-09T09:59:01-05:00 Xid check: 0 Xid lines in the last 2h
+2026-12-09T09:59:01-05:00 restarting strata-qwen.service (P100)
+2026-12-09T09:59:01-05:00 === ab-mem-1070 done ===
